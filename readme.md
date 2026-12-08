@@ -1,20 +1,4 @@
-# Gobernanza de Identidades — Austranet SpA (Azure Automation)
 
-Runbooks de automatización para el ciclo de vida de cuentas y control MFA en Microsoft Entra ID (ISO/IEC 27001:2022), separados por lenguaje y validados offline con datos CSV.
-
-## Estructura
-
-```text
-austranet-repo/
-├── automatizacion_azure_python/      # Runbook Python 3.10+ (sin dependencias externas)
-├── automatizacion_azure_powershell/  # Runbook PowerShell 7.2+, Setup inicial y guía Azure
-├── data/
-│   ├── exportUsers_anonimizado_2026-10-28.csv   # Dataset anónimo (en Git)
-│   └── local_privado/                           # Dataset real local (excluido por .gitignore)
-└── pruebas_logs/
-    ├── python/                       # Suite principal de pruebas de robustez (Python) + logs
-    └── powershell/                   # Suite equivalente en PowerShell + logs
-```
 
 ## Por qué el CSV en `data/` es anónimo y qué cambios se hicieron
 
