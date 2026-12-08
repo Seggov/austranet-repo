@@ -1,0 +1,80 @@
+﻿{
+    "Runtime":  "PowerShell",
+    "FechaCorte":  "2026-10-28T23:59:59Z",
+    "TotalFilasCsv":  495,
+    "TotalMembers":  189,
+    "TotalGuestsOmitidos":  306,
+    "ConteoPorEstado":  {
+                            "Offboarding_Pendiente":  42,
+                            "Pendiente_Validacion_Datos":  7,
+                            "Alerta_Preventiva":  3,
+                            "Bloqueado_Inactividad":  20,
+                            "Protegida_Servicio_Inactiva":  6,
+                            "Pendiente_Revision":  52,
+                            "Activo":  59
+                        },
+    "PruebasBordePass":  10,
+    "PruebasBordeFail":  0,
+    "PruebasBordeDetalle":  [
+                                {
+                                    "Detalle":  "Estado=Candidato_Bloqueo_5d | Accion=Bloqueo automatico + RevokeSessions (NO elimina) | Motivo=Cuenta creada hace 8 dias (habiles) sin primer login ni MFA registrado; riesgo de fuerza bruta.",
+                                    "Nombre":  "Regla 5 dias sin primer login (anti fuerza bruta / MFA)",
+                                    "Id":  "T01",
+                                    "Estado":  "PASS"
+                                },
+                                {
+                                    "Detalle":  "Estado=Pendiente_Revision | Sin AprobacionBloqueo=Aprobado en SharePoint NO bloquea; envia alerta con plazo 5d habiles.",
+                                    "Nombre":  "Inactividad \u003e 60 dias (control semiautomatizado SharePoint)",
+                                    "Id":  "T02",
+                                    "Estado":  "PASS"
+                                },
+                                {
+                                    "Detalle":  "Estado=Protegida_Privilegiada_Inactiva | EsProtegida=True | Escala a Ciberseguridad (SLA 2 dias habiles, SGSI-PRO-07).",
+                                    "Nombre":  "Proteccion 15 roles administrativos (nunca bloqueo automatico)",
+                                    "Id":  "T03",
+                                    "Estado":  "PASS"
+                                },
+                                {
+                                    "Detalle":  "Estado=Retencion_Buzon_Compartido | Bloquea eliminacion definitiva para conservar el buzon compartido en M365.",
+                                    "Nombre":  "Proteccion de Buzon Compartido (evita perdida de correo)",
+                                    "Id":  "T04",
+                                    "Estado":  "PASS"
+                                },
+                                {
+                                    "Detalle":  "Estado=Cuenta_Hibrida_ADLocal | Detectada antes de mutar en Entra ID; deriva gestion a AD local.",
+                                    "Nombre":  "Deteccion de cuenta hibrida AD local (evita HTTP 400)",
+                                    "Id":  "T05",
+                                    "Estado":  "PASS"
+                                },
+                                {
+                                    "Detalle":  "Estado=Pendiente_Validacion_Datos | Creada antes de abril 2020; no asume inactividad sin validacion.",
+                                    "Nombre":  "Telemetria vacia pre-2020 (evita falso bloqueo)",
+                                    "Id":  "T06",
+                                    "Estado":  "PASS"
+                                },
+                                {
+                                    "Detalle":  "Vigente=Excepcion_Vigente | Vencida=Excepcion_Vencida (genera alerta SGSI automatica).",
+                                    "Nombre":  "Control de excepciones (vigente vs vencida, meta 0%)",
+                                    "Id":  "T07",
+                                    "Estado":  "PASS"
+                                },
+                                {
+                                    "Detalle":  "Intento 1 devolvio HTTP 429 -\u003e espera backoff -\u003e Intento 2 exitoso (TotalIntentos=2).",
+                                    "Nombre":  "Manejo de HTTP 429 Throttling Graph (backoff y recuperacion)",
+                                    "Id":  "T08",
+                                    "Estado":  "PASS"
+                                },
+                                {
+                                    "Detalle":  "Excepcion 403 capturada sin caida fatal del Runbook; contador Errores=1. Fix: Setup-AzureAutomation-Austranet.ps1 (Exchange RBAC).",
+                                    "Nombre":  "Aislamiento fallo HTTP 403 en sendMail (error real prototipo)",
+                                    "Id":  "T09",
+                                    "Estado":  "PASS"
+                                },
+                                {
+                                    "Detalle":  "Bloqueos ejecutados=0 (abortado por seguridad) | Alerta critica generada: CIRCUIT BREAKER ACTIVADO: se detectaron 5 cuentas a bloquear (tope seguro: 3). Revision manual obligatoria antes de bloquear masivamente.",
+                                    "Nombre":  "Circuit Breaker anti-bloqueo masivo (5 candidatos \u003e tope 3)",
+                                    "Id":  "T10",
+                                    "Estado":  "PASS"
+                                }
+                            ]
+}

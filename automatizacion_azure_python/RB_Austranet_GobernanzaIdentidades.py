@@ -819,9 +819,12 @@ class GobernanzaRunbook:
         )
         return evaluaciones
 
-    # --- Fase 2: Bloquear y Revocar Sesiones ---
+    # --- Fase 2: Bloquear y Revocar Sesiones (con Circuit Breaker anti-bloqueo masivo) ---
     def fase_bloquear(self, evaluaciones: List[Dict[str, Any]]) -> None:
-        self.graph.log(f"=== FASE BLOQUEAR (Simulacion={self.args.simulacion}) ===", "INFO")
+        max_bloq = int(getattr(self.args, "max_bloqueos_por_corrida", 25))
+        self.graph.log(f"=== FASE BLOQUEAR (Simulacion={self.args.simulacion} | CircuitBreaker={max_bloq}) ===", "INFO")
+
+        cola_bloqueo: List[Tuple[Dict[str, Any], str, str]] = []
         for ev in evaluaciones:
             if ev["EsProtegida"] or not ev["AccountEnabled"]:
                 continue
@@ -842,9 +845,27 @@ class GobernanzaRunbook:
                     estado_dest = "Bloqueado_Inactividad"
                     aprobador = "Responsable_SharePoint" if aprob_sp == "Aprobado" else "Politica_Inactividad_60d"
 
-            if not debe_bloquear:
-                continue
+            if debe_bloquear:
+                cola_bloqueo.append((ev, estado_dest, aprobador))
 
+        if max_bloq > 0 and len(cola_bloqueo) > max_bloq:
+            msg_cb = (
+                f"CIRCUIT BREAKER ACTIVADO: se detectaron {len(cola_bloqueo)} cuentas a bloquear "
+                f"(tope seguro: {max_bloq}). Revision manual obligatoria antes de bloquear masivamente."
+            )
+            if not self.args.simulacion:
+                self.graph.log(msg_cb, "ERROR")
+                self.metricas["Errores"] += 1
+                self.add_bitacora(
+                    "CIRCUIT-BREAKER", "SGSI-GUARDRAIL", "PreBloqueo", "BloqueoAbortadoPorSeguridad",
+                    "CircuitBreakerAntiBloqueoMasivo", "Continuidad Operacional / Guardrail SGSI",
+                    "Abortado", detalle=msg_cb,
+                )
+                self.eventos["ErroresEjecucion"].append({"UPN": "CIRCUIT-BREAKER", "Fase": "Bloquear", "Error": msg_cb})
+                return
+            self.graph.log(f"[SIMULACION] ADVERTENCIA: {msg_cb} En produccion se abortaria automaticamente.", "WARN")
+
+        for ev, estado_dest, aprobador in cola_bloqueo:
             try:
                 if self.args.simulacion:
                     self.graph.log(f"[SIMULACION] Bloquearia y revocaria sesiones de {mask_upn(ev['UPN'])} -> {estado_dest}", "INFO")
@@ -1205,6 +1226,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--dias-bloqueo-eliminacion", type=int, default=60)
     p.add_argument("--dias-reenvio-notificacion", type=int, default=7)
     p.add_argument("--bloquear-inactivos-solo-con-aprobacion", type=parse_bool, default=True)
+    p.add_argument("--max-bloqueos-por-corrida", type=int, default=25)
     p.add_argument("--asumir-buzon-compartido-ya-convertido", type=parse_bool, default=False)
     p.add_argument("--incluir-invitados-fase2", type=parse_bool, default=False)
     p.add_argument("--dias-inactividad-invitados", type=int, default=90)

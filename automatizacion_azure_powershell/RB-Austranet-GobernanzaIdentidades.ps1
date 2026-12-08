@@ -99,6 +99,10 @@ param(
     [Parameter(Mandatory = $false)]
     [bool]$BloquearInactivosSoloConAprobacion = $true,
 
+    # Circuit Breaker anti-bloqueo masivo: si en produccion se supera este tope, aborta bloqueos y alerta a TI
+    [Parameter(Mandatory = $false)]
+    [int]$MaxBloqueosPorCorrida = 25,
+
     # Activar solo cuando ExchangeOnlineManagement + Managed Identity esten configurados
     [Parameter(Mandatory = $false)]
     [bool]$ConvertirBuzonCompartidoEnOffboarding = $false,
@@ -1010,8 +1014,10 @@ function Invoke-FaseBloquear {
         [System.Collections.Generic.List[hashtable]]$Evaluaciones
     )
 
-    Write-RunbookLog "=== INICIANDO FASE: BLOQUEAR (Simulacion=$Simulacion) ===" 'INFO'
+    Write-RunbookLog "=== INICIANDO FASE: BLOQUEAR (Simulacion=$Simulacion | CircuitBreaker=$MaxBloqueosPorCorrida) ===" 'INFO'
 
+    # 1) Pre-seleccionar candidatos antes de ejecutar cualquier mutacion (permite evaluar Circuit Breaker)
+    $colaBloqueo = [System.Collections.Generic.List[hashtable]]::new()
     foreach ($ev in $Evaluaciones) {
         if ($ev.EsProtegida -or -not $ev.AccountEnabled) {
             continue
@@ -1037,7 +1043,39 @@ function Invoke-FaseBloquear {
             }
         }
 
-        if (-not $debeBloquear) { continue }
+        if ($debeBloquear) {
+            $colaBloqueo.Add(@{
+                Ev            = $ev
+                EstadoDestino = $estadoDestino
+                Aprobador     = $aprobador
+            })
+        }
+    }
+
+    # 2) Evaluar Circuit Breaker anti-bloqueo masivo
+    if ($MaxBloqueosPorCorrida -gt 0 -and $colaBloqueo.Count -gt $MaxBloqueosPorCorrida) {
+        $msgCb = "CIRCUIT BREAKER ACTIVADO: se detectaron $($colaBloqueo.Count) cuentas a bloquear (tope seguro: $MaxBloqueosPorCorrida). Revision manual obligatoria antes de bloquear masivamente."
+        if (-not $Simulacion) {
+            Write-RunbookLog $msgCb 'ERROR'
+            $script:Metricas.Errores++
+            Add-BitacoraAuditoria -SpCtx $SpCtx -ObjectId 'CIRCUIT-BREAKER' -UPN 'SGSI-GUARDRAIL' `
+                -EstadoAnterior 'PreBloqueo' -EstadoNuevo 'BloqueoAbortadoPorSeguridad' `
+                -AccionEjecutada 'CircuitBreakerAntiBloqueoMasivo' -CriterioSGSI 'Continuidad Operacional / Guardrail SGSI' `
+                -Resultado 'Abortado' -Detalle $msgCb
+            $script:EventosNotificacion.ErroresEjecucion.Add(@{
+                UPN = 'CIRCUIT-BREAKER'; Fase = 'Bloquear'; Error = $msgCb
+            })
+            return
+        }
+        else {
+            Write-RunbookLog "[SIMULACION] ADVERTENCIA: $msgCb En produccion se abortaria automaticamente." 'WARN'
+        }
+    }
+
+    foreach ($itemCola in $colaBloqueo) {
+        $ev            = $itemCola.Ev
+        $estadoDestino = $itemCola.EstadoDestino
+        $aprobador     = $itemCola.Aprobador
 
         try {
             if ($Simulacion) {

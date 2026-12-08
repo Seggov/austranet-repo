@@ -1,0 +1,20 @@
+================================================================================
+  CERTIFICACION DE PARIDAD: POWERSHELL 7.2 vs PYTHON 3.10 (AZURE AUTOMATION)
+================================================================================
+Fecha de corte evaluada : 2026-10-28T23:59:59Z
+Universo CSV            : 495 cuentas (189 Member internos / 306 Guest)
+
+Estado de Maquina SGSI               | PowerShell |     Python |    Paridad
+----------------------------------------------------------------------------
+Activo                               |         59 |         59 |      IGUAL
+Alerta_Preventiva                    |          3 |          3 |      IGUAL
+Bloqueado_Inactividad                |         20 |         20 |      IGUAL
+Offboarding_Pendiente                |         42 |         42 |      IGUAL
+Pendiente_Revision                   |         52 |         52 |      IGUAL
+Pendiente_Validacion_Datos           |          7 |          7 |      IGUAL
+Protegida_Servicio_Inactiva          |          6 |          6 |      IGUAL
+----------------------------------------------------------------------------
+Pruebas borde y errores (PASS/10)    |         10 |         10 |      IGUAL
+
+RESULTADO GLOBAL DE PARIDAD: 100% IDENTICOS (APROBADO PARA DEMO A FRANCO)
+================================================================================

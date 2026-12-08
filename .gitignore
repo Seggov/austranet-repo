@@ -1,0 +1,10 @@
+# Resguardo NDA / Ley 21.719 — NUNCA subir datos personales reales de Austranet a Git
+data/local_privado/
+*.env
+.env
+
+# Temporales Python / OS
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db
