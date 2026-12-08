@@ -1,9 +1,3 @@
-# Conexión al Sistema — Automatización Austranet (PowerShell y Python)
-
-Ambas versiones corren en **Azure Automation Account** y se conectan sin contraseñas ni secretos mediante **System-Assigned Managed Identity** hacia **Microsoft Graph API v1.0** (Entra ID, las 3 listas de SharePoint y envío de correos por el buzón remitente dedicado).
-
----
-
 ## 1. PowerShell (`automatizacion_azure_powershell/RB-Austranet-GobernanzaIdentidades.ps1`)
 * **Producción (Azure Automation · PowerShell 7.2):**
   * Módulo requerido: `Microsoft.Graph.Authentication` (y opcional `ExchangeOnlineManagement` para convertir buzones a *Shared*).
