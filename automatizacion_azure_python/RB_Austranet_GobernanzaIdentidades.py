@@ -67,8 +67,9 @@ PREFIJOS_EXCLUSION_DEFAULT: List[str] = [
     "soporte", "support", "alerta", "backup", "sync", "synch",
 ]
 
-# Entra ID registra signInActivity de forma confiable desde abril de 2020
+# Entra ID registra signInActivity desde abril 2020 y lastSuccessfulSignInDateTime desde diciembre 2023
 FECHA_INICIO_TELEMETRIA_ENTRA = datetime(2020, 4, 1, 0, 0, 0, tzinfo=timezone.utc)
+FECHA_INICIO_LAST_SUCCESSFUL = datetime(2023, 12, 1, 0, 0, 0, tzinfo=timezone.utc)
 GRAPH_RESOURCE = "https://graph.microsoft.com/"
 GRAPH_BASE = "https://graph.microsoft.com/v1.0"
 
@@ -192,7 +193,7 @@ def get_graph_token_managed_identity(timeout_sec: int = 30) -> str:
 
 def get_graph_token_interactive(tenant_id: str = "", client_id: str = "") -> str:
     """
-    Solo para pruebas locales de TI (Franco). No usar en produccion.
+    Solo para pruebas locales de TI. No usar en produccion.
     Soporta: 1) Variable AZURE_GRAPH_TOKEN -> 2) azure-identity InteractiveBrowserCredential / AzureCliCredential.
     """
     env_token = os.environ.get("AZURE_GRAPH_TOKEN", "").strip()
@@ -306,17 +307,46 @@ class GraphClient:
 # MOTOR DE CLASIFICACION Y GOBERNANZA (MAQUINA DE ESTADOS UNIFICADA)
 # ==============================================================================
 def evaluar_actividad_usuario(usuario: Dict[str, Any], ahora_utc: datetime) -> Dict[str, Any]:
+    """
+    Evalua signInActivity siguiendo guia oficial de Microsoft Learn:
+      - Prioriza lastSuccessfulSignInDateTime (cubre logins exitosos interactivos y no interactivos;
+        ignora intentos fallidos / ataques de fuerza bruta en lastSignInDateTime).
+      - Para cuentas historicas anteriores a dic-2023 (sin backfill de lastSuccessfulSignInDateTime),
+        usa el ultimo registro previo a dic-2023.
+      - Si solo existen intentos posteriores a dic-2023 sin ningun login exitoso, marca solo_intentos_fallidos.
+    """
     s = usuario.get("signInActivity") or {}
     dt_exitoso = parse_iso_utc(s.get("lastSuccessfulSignInDateTime"))
     dt_interactivo = parse_iso_utc(s.get("lastSignInDateTime"))
     dt_no_interact = parse_iso_utc(s.get("lastNonInteractiveSignInDateTime"))
 
-    validas = [d for d in (dt_exitoso, dt_interactivo, dt_no_interact) if d is not None]
-    ultima = max(validas) if validas else None
+    intentos = [d for d in (dt_interactivo, dt_no_interact) if d is not None]
+    ultimo_intento = max(intentos) if intentos else None
+
+    ultima: Optional[datetime] = None
+    solo_intentos_fallidos = False
+    intentos_fallidos_posteriores = False
+
+    if dt_exitoso is not None:
+        ultima = dt_exitoso
+        if ultimo_intento is not None and ultimo_intento > dt_exitoso:
+            intentos_fallidos_posteriores = True
+    elif ultimo_intento is not None:
+        intentos_pre2024 = [d for d in intentos if d < FECHA_INICIO_LAST_SUCCESSFUL]
+        if intentos_pre2024:
+            ultima = max(intentos_pre2024)
+            if ultimo_intento >= FECHA_INICIO_LAST_SUCCESSFUL:
+                intentos_fallidos_posteriores = True
+        else:
+            solo_intentos_fallidos = True
+            intentos_fallidos_posteriores = True
+
     dias_inact = max(0, (ahora_utc - ultima).days) if ultima is not None else None
 
     return {
         "tiene_actividad": ultima is not None,
+        "solo_intentos_fallidos": solo_intentos_fallidos,
+        "intentos_fallidos_posteriores": intentos_fallidos_posteriores,
         "ultima_actividad_utc": ultima,
         "dias_sin_actividad": dias_inact,
     }
@@ -403,15 +433,20 @@ def clasificar_usuario(
         criterio = "SGSI-PRO-07 Excepcion Formal Aprobada"
         motivo = f"Excepcion vigente hasta {registro_previo.get('FechaVencimientoExcepcion', '')}."
     elif not enabled:
-        if buzon_compartido:
-            estado_nuevo = "Retencion_Buzon_Compartido"
-            criterio = "Microsoft M365 - Conservacion Buzon Compartido"
-            motivo = "Cuenta bloqueada requerida para mantener activo su buzon compartido."
-        else:
-            base_bloq = fecha_bloqueo_prev or act["ultima_actividad_utc"] or creacion_utc
-            dias_bloqueado = max(0, (ahora_utc - base_bloq).days) if base_bloq else 0
-            licencias_retiradas = len(licencias) == 0
+        base_bloq = fecha_bloqueo_prev or act["ultima_actividad_utc"] or creacion_utc
+        dias_bloqueado = max(0, (ahora_utc - base_bloq).days) if base_bloq else 0
+        licencias_retiradas = len(licencias) == 0
 
+        if buzon_compartido:
+            if (not licencias_retiradas) and estado_previo != "Retencion_Buzon_Compartido" and dias_bloqueado >= cfg["dias_bloqueo_offboarding"]:
+                estado_nuevo = "Offboarding_Pendiente"
+                criterio = "Microsoft M365 - Conversion Buzon Compartido y Retiro Licencias"
+                motivo = f"Bloqueada hace {dias_bloqueado} dias con buzon compartido y {len(licencias)} licencia(s); convertir a Shared antes de retirar licencias."
+            else:
+                estado_nuevo = "Retencion_Buzon_Compartido"
+                criterio = "Microsoft M365 - Conservacion Buzon Compartido"
+                motivo = "Cuenta bloqueada protegida contra eliminacion para mantener activo su buzon compartido."
+        else:
             if estado_previo == "Offboarding_Completado" and dias_bloqueado >= cfg["dias_bloqueo_eliminacion"]:
                 estado_nuevo = "Pendiente_Eliminacion"
                 criterio = "SGSI-PRO-06 Retencion Post-Bloqueo Cumplida"
@@ -460,8 +495,12 @@ def clasificar_usuario(
         if not act["tiene_actividad"]:
             if creacion_utc is None:
                 estado_nuevo = "Pendiente_Validacion_Datos"
-                criterio = "Validacion de Integridad de Datos"
-                motivo = "Sin fecha de creacion ni signInActivity; validar manualmente."
+                if act["solo_intentos_fallidos"]:
+                    criterio = "Alerta Seguridad - Solo Intentos Fallidos Sin Acceso Exitoso"
+                    motivo = "Existen intentos recientes en signInActivity pero CERO accesos exitosos registrados; validar posible fuerza bruta y fecha de creacion."
+                else:
+                    criterio = "Validacion de Integridad de Datos"
+                    motivo = "Sin fecha de creacion ni signInActivity; validar manualmente."
             elif creacion_utc < FECHA_INICIO_TELEMETRIA_ENTRA:
                 estado_nuevo = "Pendiente_Validacion_Datos"
                 criterio = "Microsoft Learn - Cuenta Pre-2020 Sin Telemetria"
@@ -476,7 +515,8 @@ def clasificar_usuario(
                     estado_nuevo = "Candidato_Bloqueo_5d"
                     criterio = "SGSI-PRO-07 Regla 5 dias - Cierre Ventana Sin MFA"
                     tipo_d = "habiles" if cfg["usar_dias_habiles_cuenta_nueva"] else "corridos"
-                    motivo = f"Cuenta creada hace {dias_creacion} dias ({tipo_d}) sin primer login ni MFA registrado; riesgo de fuerza bruta."
+                    nota_f = " [Alerta: intentos fallidos detectados sin primer acceso exitoso]" if act["solo_intentos_fallidos"] else ""
+                    motivo = f"Cuenta creada hace {dias_creacion} dias ({tipo_d}) sin primer login exitoso ni MFA registrado; riesgo de fuerza bruta.{nota_f}"
                 else:
                     estado_nuevo = "Activo"
                     criterio = "SGSI-PRO-07 Cuenta Nueva en Plazo Inicial"
@@ -484,7 +524,8 @@ def clasificar_usuario(
         elif act["dias_sin_actividad"] > cfg["dias_inactividad_bloqueo"]:
             estado_nuevo = "Excepcion_Vencida" if excepcion_vencida else "Pendiente_Revision"
             criterio = "SGSI-PRO-06 Inactividad > 60 dias"
-            motivo = f"Sin inicio de sesion hace {act['dias_sin_actividad']} dias (umbral: {cfg['dias_inactividad_bloqueo']})."
+            nota_f = " [Alerta: intentos fallidos recientes ignorados]" if act["intentos_fallidos_posteriores"] else ""
+            motivo = f"Sin inicio de sesion exitoso hace {act['dias_sin_actividad']} dias (umbral: {cfg['dias_inactividad_bloqueo']}).{nota_f}"
         elif act["dias_sin_actividad"] >= cfg["dias_alerta_preventiva"]:
             estado_nuevo = "Alerta_Preventiva"
             criterio = "SGSI-PRO-07 Monitoreo Preventivo"
@@ -645,6 +686,9 @@ class GobernanzaRunbook:
             "VerificacionPostAccion": verif,
             "Detalle": detalle[:2000],
         }
+        if self.args.simulacion and not getattr(self.args, "registrar_bitacora_en_simulacion", False):
+            self.graph.log(f"[SIMULACION][BITACORA] {accion} | {mask_upn(upn)} | {estado_ant} -> {estado_nvo} ({resultado})", "INFO")
+            return
         try:
             self.graph.request(
                 "POST",
@@ -661,7 +705,11 @@ class GobernanzaRunbook:
         for it in items:
             f = it.get("fields") or {}
             evento = str(f.get("Evento", "")).strip()
-            activo = bool(f.get("Activo", True))
+            raw_activo = f.get("Activo", True)
+            try:
+                activo = parse_bool(raw_activo)
+            except Exception:
+                activo = bool(raw_activo)
             correos_raw = str(f.get("CorreosDestino", ""))
             if activo and evento and correos_raw:
                 dests = sorted({c.strip() for c in re.split(r"[,;]", correos_raw) if email_re.match(c.strip())})
@@ -759,8 +807,10 @@ class GobernanzaRunbook:
                     self.metricas["CandidatosBloqueo5d"] += 1
                 elif est == "Pendiente_Revision":
                     self.metricas["PendientesRevision60d"] += 1
-                    aprob_dada = bool(prev_fields and str(prev_fields.get("AprobacionBloqueo", "")) == "Aprobado")
-                    if not aprob_dada:
+                    aprob_val = str(prev_fields.get("AprobacionBloqueo", "Pendiente")) if prev_fields else "Pendiente"
+                    if aprob_val == "Rechazado":
+                        ev["Motivo"] = f"{ev['Motivo']} [Bloqueo rechazado en SharePoint: formalizar excepcion con fecha de vencimiento]"
+                    elif aprob_val != "Aprobado":
                         self.eventos["Inactivos60d"].append(ev)
                 elif est == "Protegida_Privilegiada_Inactiva":
                     self.metricas["ProtegidasEspeciales"] += 1
@@ -986,6 +1036,10 @@ class GobernanzaRunbook:
             except Exception as exc:
                 self.metricas["Errores"] += 1
                 self.graph.log(f"Error en Offboarding {mask_upn(ev['UPN'])}: {exc}", "ERROR")
+                self.add_bitacora(
+                    ev["ObjectId"], ev["UPN"], ev["EstadoNuevo"], ev["EstadoNuevo"],
+                    "OffboardingYRetiroLicencias", "SGSI-PRO-06", "Error", detalle=str(exc),
+                )
                 self.eventos["ErroresEjecucion"].append({"UPN": ev["UPN"], "Fase": "Offboarding", "Error": str(exc)})
 
     # --- Fase 4: Eliminacion Controlada ---
@@ -1037,6 +1091,10 @@ class GobernanzaRunbook:
             except Exception as exc:
                 self.metricas["Errores"] += 1
                 self.graph.log(f"Error eliminando {mask_upn(ev['UPN'])}: {exc}", "ERROR")
+                self.add_bitacora(
+                    ev["ObjectId"], ev["UPN"], ev["EstadoNuevo"], ev["EstadoNuevo"],
+                    "EliminacionDefinitivaSoftDelete", "SGSI-PRO-06", "Error", detalle=str(exc),
+                )
                 self.eventos["ErroresEjecucion"].append({"UPN": ev["UPN"], "Fase": "Eliminar", "Error": str(exc)})
 
     # --- Fase 5: Auditoria MFA 15 Roles Admin ---
@@ -1049,7 +1107,7 @@ class GobernanzaRunbook:
             conds = p.get("conditions") or {}
             c_users = conds.get("users") or {}
             c_apps = conds.get("applications") or {}
-            pide_mfa = "mfa" in (grant.get("builtInControls") or [])
+            pide_mfa = ("mfa" in (grant.get("builtInControls") or [])) or (grant.get("authenticationStrength") is not None)
             incl_roles = c_users.get("includeRoles") or []
             if pide_mfa and incl_roles:
                 all_apps = "All" in (c_apps.get("includeApplications") or [])
@@ -1168,9 +1226,24 @@ class GobernanzaRunbook:
              ["UPN", "Fase", "Error"]),
         ]
 
+        # Acotar envio de correos a los eventos propios de la fase ejecutada
+        if self.args.fase == "Offboarding":
+            claves_permitidas = {"Offboarding", "ErroresEjecucion"}
+        elif self.args.fase == "Eliminar":
+            claves_permitidas = {"Eliminacion", "ErroresEjecucion"}
+        elif self.args.fase == "AuditoriaMFA":
+            claves_permitidas = {"AuditoriaMFA", "ErroresEjecucion"}
+        else:
+            claves_permitidas = {
+                "BloqueoCuentaNueva5d", "Inactivos60d", "PrivilegiadasInactivas",
+                "ServiciosInactivos", "ExcepcionesVencidas", "ErroresEjecucion",
+            }
+
         rem_q = urllib.parse.quote(remitente)
         pref = "[SIMULACION] " if self.args.simulacion else ""
         for clave, lista, asunto, subtitulo, cols in despacho:
+            if clave not in claves_permitidas:
+                continue
             if not lista:
                 continue
             dests = (
@@ -1210,6 +1283,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
                    choices=["CicloDiario", "Detectar", "Bloquear", "Notificar", "Offboarding", "Eliminar", "AuditoriaMFA"])
     p.add_argument("--simulacion", type=parse_bool, default=True)
     p.add_argument("--modo-interactivo", type=parse_bool, default=False)
+    p.add_argument("--registrar-bitacora-en-simulacion", type=parse_bool, default=False)
     p.add_argument("--solo-upn", default="")
     p.add_argument("--grupo-piloto-id", default="")
     p.add_argument("--sharepoint-site-url", default="")

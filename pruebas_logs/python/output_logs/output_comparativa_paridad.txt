@@ -6,15 +6,15 @@ Universo CSV            : 495 cuentas (189 Member internos / 306 Guest)
 
 Estado de Maquina SGSI               | PowerShell |     Python |    Paridad
 ----------------------------------------------------------------------------
-Activo                               |         59 |         59 |      IGUAL
+Activo                               |         54 |         54 |      IGUAL
 Alerta_Preventiva                    |          3 |          3 |      IGUAL
-Bloqueado_Inactividad                |         20 |         20 |      IGUAL
-Offboarding_Pendiente                |         42 |         42 |      IGUAL
-Pendiente_Revision                   |         52 |         52 |      IGUAL
-Pendiente_Validacion_Datos           |          7 |          7 |      IGUAL
+Bloqueado_Inactividad                |         14 |         14 |      IGUAL
+Offboarding_Pendiente                |         48 |         48 |      IGUAL
+Pendiente_Revision                   |         55 |         55 |      IGUAL
+Pendiente_Validacion_Datos           |          9 |          9 |      IGUAL
 Protegida_Servicio_Inactiva          |          6 |          6 |      IGUAL
 ----------------------------------------------------------------------------
-Pruebas borde y errores (PASS/10)    |         10 |         10 |      IGUAL
+Pruebas borde y errores (PASS/12)    |         12 |         12 |      IGUAL
 
-RESULTADO GLOBAL DE PARIDAD: 100% IDENTICOS (APROBADO PARA DEMO A FRANCO)
+RESULTADO GLOBAL DE PARIDAD: 100% IDENTICOS (VALIDADO PARA DESPLIEGUE EN AZURE AUTOMATION)
 ================================================================================

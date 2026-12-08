@@ -38,9 +38,13 @@ param(
     [Parameter(Mandatory = $false)]
     [bool]$Simulacion = $true,
 
-    # Produccion en Azure = $false (Managed Identity). Pruebas locales de Franco = $true (login delegado)
+    # Produccion en Azure = $false (Managed Identity). Pruebas locales de TI = $true (login delegado)
     [Parameter(Mandatory = $false)]
     [bool]$ModoInteractivo = $false,
+
+    # En modo Simulacion no escribe en Lista 3 (Bitacora) salvo activacion explicita
+    [Parameter(Mandatory = $false)]
+    [bool]$RegistrarBitacoraEnSimulacion = $false,
 
     # Filtros de prueba acotada
     [Parameter(Mandatory = $false)]
@@ -146,8 +150,9 @@ $script:RolesAdministrativosProtegidos = @(
     'User Administrator'
 )
 
-# Entra ID registra signInActivity de forma confiable a partir de abril de 2020
+# Entra ID registra signInActivity desde abril 2020 y lastSuccessfulSignInDateTime desde diciembre 2023
 $script:FechaInicioTelemetriaEntra = [datetime]::new(2020, 4, 1, 0, 0, 0, [System.DateTimeKind]::Utc)
+$script:FechaInicioLastSuccessful  = [datetime]::new(2023, 12, 1, 0, 0, 0, [System.DateTimeKind]::Utc)
 $script:FechaEjecucionUtc = [datetime]::UtcNow
 $script:FechaEjecucionIso = $script:FechaEjecucionUtc.ToString('yyyy-MM-ddTHH:mm:ssZ')
 $script:RunId = "RUN-$($script:FechaEjecucionUtc.ToString('yyyyMMdd-HHmmss'))"
@@ -155,16 +160,15 @@ $script:EsAzureAutomation = [bool](Get-Command -Name 'Get-AutomationVariable' -E
 
 # Contenedores en memoria para correos consolidados y resumen ejecutivo
 $script:EventosNotificacion = @{
-    BloqueoCuentaNueva5d  = [System.Collections.Generic.List[hashtable]]::new()
-    Inactivos60d          = [System.Collections.Generic.List[hashtable]]::new()
+    Inactivos60d           = [System.Collections.Generic.List[hashtable]]::new()
     PrivilegiadasInactivas = [System.Collections.Generic.List[hashtable]]::new()
-    ServiciosInactivos    = [System.Collections.Generic.List[hashtable]]::new()
-    ExcepcionesVencidas   = [System.Collections.Generic.List[hashtable]]::new()
-    BloqueosEjecutados    = [System.Collections.Generic.List[hashtable]]::new()
-    OffboardingEjecutado  = [System.Collections.Generic.List[hashtable]]::new()
-    EliminacionEjecutada  = [System.Collections.Generic.List[hashtable]]::new()
-    AuditoriaMFA          = [System.Collections.Generic.List[hashtable]]::new()
-    ErroresEjecucion      = [System.Collections.Generic.List[hashtable]]::new()
+    ServiciosInactivos     = [System.Collections.Generic.List[hashtable]]::new()
+    ExcepcionesVencidas    = [System.Collections.Generic.List[hashtable]]::new()
+    BloqueosEjecutados     = [System.Collections.Generic.List[hashtable]]::new()
+    OffboardingEjecutado   = [System.Collections.Generic.List[hashtable]]::new()
+    EliminacionEjecutada   = [System.Collections.Generic.List[hashtable]]::new()
+    AuditoriaMFA           = [System.Collections.Generic.List[hashtable]]::new()
+    ErroresEjecucion       = [System.Collections.Generic.List[hashtable]]::new()
 }
 
 $script:Metricas = [ordered]@{
@@ -344,10 +348,22 @@ function Invoke-GraphSafe {
             elseif ($_.Exception.Message -match '\b(429|500|502|503|504)\b') {
                 $statusCode = [int]$Matches[1]
             }
+            if ($_.Exception.PSObject.Properties['Response'] -and $null -ne $_.Exception.Response) {
+                try {
+                    $raHeader = $_.Exception.Response.Headers['Retry-After']
+                    if ($raHeader -and ([string]$raHeader) -match '^\d+$') {
+                        $retryAfter = [int]$raHeader
+                    }
+                }
+                catch {}
+            }
+            if ($null -eq $retryAfter -and $_.Exception.Message -match 'Retry-After[:=\s]+(\d+)') {
+                $retryAfter = [int]$Matches[1]
+            }
 
             $esTransitorio = $statusCode -in @(429, 500, 502, 503, 504)
             if ($esTransitorio -and $intento -le $MaxReintentos) {
-                $esperaSeg = if ($retryAfter) { [int]$retryAfter } else { [math]::Min(60, [math]::Pow(2, $intento)) }
+                $esperaSeg = if ($retryAfter) { [math]::Min(60, [int]$retryAfter) } else { [math]::Min(60, [int][math]::Pow(2, $intento)) }
                 Write-RunbookLog "Graph HTTP $statusCode en $Method $Uri. Reintento $intento/$MaxReintentos en ${esperaSeg}s..." 'WARN'
                 Start-Sleep -Seconds $esperaSeg
                 continue
@@ -487,6 +503,11 @@ function Add-BitacoraAuditoria {
         Detalle                = if ($Detalle.Length -gt 2000) { $Detalle.Substring(0, 2000) } else { $Detalle }
     }
 
+    if ($Simulacion -and -not $RegistrarBitacoraEnSimulacion) {
+        Write-RunbookLog "[SIMULACION][BITACORA] $AccionEjecutada | $(Get-MaskedUpn $UPN) | $EstadoAnterior -> $EstadoNuevo ($Resultado)" 'INFO'
+        return
+    }
+
     try {
         $uri = "https://graph.microsoft.com/v1.0/sites/$($SpCtx.SiteId)/lists/$($SpCtx.ListaBitacoraId)/items"
         Invoke-GraphSafe -Method 'POST' -Uri $uri -Body @{ fields = $registro } | Out-Null
@@ -591,7 +612,7 @@ function Get-UsuariosEntraAlcance {
         return @($u)
     }
 
-    $filtro = if ($IncluirInvitadosFase2) { '' } else { "&`$filter=userType eq 'Member'" }
+    $filtro = if ($IncluirInvitadosFase2) { '' } else { "&`$filter=userType%20eq%20'Member'" }
     $uri = "https://graph.microsoft.com/v1.0/users?`$select=$select&`$top=999$filtro"
     $todos = Get-GraphAllPages -Uri $uri
 
@@ -607,7 +628,14 @@ function Get-UsuariosEntraAlcance {
 # LOGICA DE CLASIFICACION Y MAQUINA DE ESTADOS SGSI (SIN AMBIGUEDADES)
 # ==============================================================================
 function Get-ActividadUsuario {
-    <# Evalua los 3 timestamps de signInActivity de Microsoft Entra ID (interactivo y no interactivo). #>
+    <#
+      Evalua signInActivity siguiendo guia oficial de Microsoft Learn:
+        - Prioriza lastSuccessfulSignInDateTime (cubre logins exitosos interactivos y no interactivos;
+          ignora intentos fallidos / ataques de fuerza bruta en lastSignInDateTime).
+        - Para cuentas historicas anteriores a dic-2023 (sin backfill de lastSuccessfulSignInDateTime),
+          usa el ultimo registro previo a dic-2023.
+        - Si solo existen intentos posteriores a dic-2023 sin ningun login exitoso, marca SoloIntentosFallidos.
+    #>
     param([hashtable]$Usuario)
 
     $s = if ($Usuario.ContainsKey('signInActivity') -and $null -ne $Usuario['signInActivity']) { $Usuario['signInActivity'] } else { @{} }
@@ -615,12 +643,32 @@ function Get-ActividadUsuario {
     $dtInteractivo = ConvertTo-SafeDateUtc ($s['lastSignInDateTime'])
     $dtNoInteract  = ConvertTo-SafeDateUtc ($s['lastNonInteractiveSignInDateTime'])
 
-    $fechasValidas = @($dtExitoso, $dtInteractivo, $dtNoInteract | Where-Object { $null -ne $_ })
-    $ultimaFecha = if ($fechasValidas.Count -gt 0) {
-        ($fechasValidas | Sort-Object -Descending | Select-Object -First 1)
+    $intentos = @($dtInteractivo, $dtNoInteract | Where-Object { $null -ne $_ })
+    $ultimoIntento = if ($intentos.Count -gt 0) { ($intentos | Sort-Object -Descending | Select-Object -First 1) } else { $null }
+
+    $ultimaFecha = $null
+    $soloIntentosFallidos = $false
+    $intentosFallidosPosteriores = $false
+
+    if ($null -ne $dtExitoso) {
+        $ultimaFecha = $dtExitoso
+        if ($null -ne $ultimoIntento -and $ultimoIntento -gt $dtExitoso) {
+            $intentosFallidosPosteriores = $true
+        }
     }
-    else {
-        $null
+    elseif ($null -ne $ultimoIntento) {
+        $intentosPre2024 = @($intentos | Where-Object { $_ -lt $script:FechaInicioLastSuccessful })
+        if ($intentosPre2024.Count -gt 0) {
+            $ultimaFecha = ($intentosPre2024 | Sort-Object -Descending | Select-Object -First 1)
+            if ($ultimoIntento -ge $script:FechaInicioLastSuccessful) {
+                $intentosFallidosPosteriores = $true
+            }
+        }
+        else {
+            # Solo existen intentos post-dic-2023 y CERO accesos exitosos registrados
+            $soloIntentosFallidos = $true
+            $intentosFallidosPosteriores = $true
+        }
     }
 
     $diasInactividad = if ($null -ne $ultimaFecha) {
@@ -631,12 +679,14 @@ function Get-ActividadUsuario {
     }
 
     return @{
-        TieneActividad         = ($null -ne $ultimaFecha)
-        UltimoLoginExitoso     = $dtExitoso
-        UltimoLoginInteractivo = $dtInteractivo
-        UltimoLoginNoInteract  = $dtNoInteract
-        UltimaActividadUtc     = $ultimaFecha
-        DiasSinActividad       = $diasInactividad
+        TieneActividad              = ($null -ne $ultimaFecha)
+        SoloIntentosFallidos        = $soloIntentosFallidos
+        IntentosFallidosPosteriores = $intentosFallidosPosteriores
+        UltimoLoginExitoso          = $dtExitoso
+        UltimoLoginInteractivo      = $dtInteractivo
+        UltimoLoginNoInteract       = $dtNoInteract
+        UltimaActividadUtc          = $ultimaFecha
+        DiasSinActividad            = $diasInactividad
     }
 }
 
@@ -739,18 +789,26 @@ function Resolve-ClasificacionUsuario {
     }
     # --- RAMA 3: Cuenta YA deshabilitada/bloqueada en Entra ID ---
     elseif (-not $enabled) {
-        # Si sostiene un buzon compartido, NUNCA pasa a eliminacion automatica (regla Microsoft)
+        # Calcular dias bloqueada: priorizar FechaBloqueo registrada en SharePoint; fallback a ultima actividad exitosa
+        $baseBloqueo = if ($null -ne $fechaBloqueoPrev) { $fechaBloqueoPrev } elseif ($act.TieneActividad) { $act.UltimaActividadUtc } else { $creacionUtc }
+        $diasBloqueado = if ($null -ne $baseBloqueo) { [math]::Max(0, [int][math]::Floor(($script:FechaEjecucionUtc - $baseBloqueo).TotalDays)) } else { 0 }
+        $licenciasRetiradas = ($licencias.Count -eq 0)
+
+        # Si sostiene un buzon compartido: permitir fase de Offboarding si aun posee licencias pagas;
+        # una vez sin licencias (o antes del plazo de offboarding), queda protegida contra eliminacion definitiva.
         if ($buzonCompartido) {
-            $estadoNuevo = 'Retencion_Buzon_Compartido'
-            $criterio = 'Microsoft M365 - Conservacion Buzon Compartido'
-            $motivo = 'Cuenta bloqueada requerida para mantener activo su buzon compartido.'
+            if ((-not $licenciasRetiradas) -and $estadoPrevio -ne 'Retencion_Buzon_Compartido' -and $diasBloqueado -ge $DiasBloqueoParaOffboarding) {
+                $estadoNuevo = 'Offboarding_Pendiente'
+                $criterio = 'Microsoft M365 - Conversion Buzon Compartido y Retiro Licencias'
+                $motivo = "Bloqueada hace $diasBloqueado dias con buzon compartido y $($licencias.Count) licencia(s); convertir a Shared antes de retirar licencias."
+            }
+            else {
+                $estadoNuevo = 'Retencion_Buzon_Compartido'
+                $criterio = 'Microsoft M365 - Conservacion Buzon Compartido'
+                $motivo = 'Cuenta bloqueada protegida contra eliminacion para mantener activo su buzon compartido.'
+            }
         }
         else {
-            # Calcular dias bloqueada: priorizar FechaBloqueo registrada en SharePoint; fallback a ultima actividad
-            $baseBloqueo = if ($null -ne $fechaBloqueoPrev) { $fechaBloqueoPrev } elseif ($act.TieneActividad) { $act.UltimaActividadUtc } else { $creacionUtc }
-            $diasBloqueado = if ($null -ne $baseBloqueo) { [math]::Max(0, [int][math]::Floor(($script:FechaEjecucionUtc - $baseBloqueo).TotalDays)) } else { 0 }
-            $licenciasRetiradas = ($licencias.Count -eq 0)
-
             if ($estadoPrevio -eq 'Offboarding_Completado' -and $diasBloqueado -ge $DiasBloqueoParaEliminacion) {
                 $estadoNuevo = 'Pendiente_Eliminacion'
                 $criterio = 'SGSI-PRO-06 Retencion Post-Bloqueo Cumplida'
@@ -815,11 +873,17 @@ function Resolve-ClasificacionUsuario {
     # --- RAMA 6: Colaborador interno regular habilitado ---
     else {
         if (-not $act.TieneActividad) {
-            # Crucial: cruzar signInActivity vacio con createdDateTime (Microsoft Learn)
+            # Crucial: cruzar signInActivity vacio (o solo intentos fallidos) con createdDateTime (Microsoft Learn)
             if ($null -eq $creacionUtc) {
                 $estadoNuevo = 'Pendiente_Validacion_Datos'
-                $criterio = 'Validacion de Integridad de Datos'
-                $motivo = 'Sin fecha de creacion ni signInActivity; validar manualmente.'
+                if ($act.SoloIntentosFallidos) {
+                    $criterio = 'Alerta Seguridad - Solo Intentos Fallidos Sin Acceso Exitoso'
+                    $motivo = 'Existen intentos recientes en signInActivity pero CERO accesos exitosos registrados; validar posible fuerza bruta y fecha de creacion.'
+                }
+                else {
+                    $criterio = 'Validacion de Integridad de Datos'
+                    $motivo = 'Sin fecha de creacion ni signInActivity; validar manualmente.'
+                }
             }
             elseif ($creacionUtc -lt $script:FechaInicioTelemetriaEntra) {
                 $estadoNuevo = 'Pendiente_Validacion_Datos'
@@ -837,7 +901,8 @@ function Resolve-ClasificacionUsuario {
                 if ($diasDesdeCreacion -ge $DiasCuentaNuevaSinLogin) {
                     $estadoNuevo = 'Candidato_Bloqueo_5d'
                     $criterio = 'SGSI-PRO-07 Regla 5 dias - Cierre Ventana Sin MFA'
-                    $motivo = "Cuenta creada hace $diasDesdeCreacion dias ($(if($UsarDiasHabilesCuentaNueva){'habiles'}else{'corridos'})) sin primer login ni MFA registrado; riesgo de fuerza bruta."
+                    $notaFallidos = if ($act.SoloIntentosFallidos) { ' [Alerta: intentos fallidos detectados sin primer acceso exitoso]' } else { '' }
+                    $motivo = "Cuenta creada hace $diasDesdeCreacion dias ($(if($UsarDiasHabilesCuentaNueva){'habiles'}else{'corridos'})) sin primer login exitoso ni MFA registrado; riesgo de fuerza bruta.$notaFallidos"
                 }
                 else {
                     $estadoNuevo = 'Activo'
@@ -849,7 +914,8 @@ function Resolve-ClasificacionUsuario {
         elseif ($act.DiasSinActividad -gt $DiasInactividadBloqueo) {
             $estadoNuevo = if ($excepcionVencida) { 'Excepcion_Vencida' } else { 'Pendiente_Revision' }
             $criterio = 'SGSI-PRO-06 Inactividad > 60 dias'
-            $motivo = "Sin inicio de sesion hace $($act.DiasSinActividad) dias (umbral: $DiasInactividadBloqueo)."
+            $notaFallidos = if ($act.IntentosFallidosPosteriores) { ' [Alerta: intentos fallidos recientes ignorados]' } else { '' }
+            $motivo = "Sin inicio de sesion exitoso hace $($act.DiasSinActividad) dias (umbral: $DiasInactividadBloqueo).$notaFallidos"
         }
         elseif ($act.DiasSinActividad -ge $DiasAlertaPreventiva) {
             $estadoNuevo = 'Alerta_Preventiva'
@@ -928,12 +994,14 @@ function Invoke-FaseDetectar {
                 }
                 'Candidato_Bloqueo_5d'           {
                     $script:Metricas.CandidatosBloqueo5d++
-                    $script:EventosNotificacion.BloqueoCuentaNueva5d.Add($ev)
                 }
                 'Pendiente_Revision'             {
                     $script:Metricas.PendientesRevision60d++
-                    $aprobYaDada = ($null -ne $prevFields -and ([string]$prevFields['AprobacionBloqueo']) -eq 'Aprobado')
-                    if (-not $aprobYaDada) {
+                    $aprobVal = if ($null -ne $prevFields) { [string]$prevFields['AprobacionBloqueo'] } else { 'Pendiente' }
+                    if ($aprobVal -eq 'Rechazado') {
+                        $ev['Motivo'] = "$($ev.Motivo) [Bloqueo rechazado en SharePoint: formalizar excepcion con fecha de vencimiento]"
+                    }
+                    elseif ($aprobVal -ne 'Aprobado') {
                         $script:EventosNotificacion.Inactivos60d.Add($ev)
                     }
                 }
@@ -1363,7 +1431,10 @@ function Invoke-FaseAuditoriaMFA {
         $conds = $p['conditions']
         $condUsers = if ($null -ne $conds) { $conds['users'] } else { $null }
         $condApps  = if ($null -ne $conds) { $conds['applications'] } else { $null }
-        $pideMfa = ($null -ne $grant -and $null -ne $grant['builtInControls'] -and ($grant['builtInControls'] -contains 'mfa'))
+        $pideMfa = ($null -ne $grant) -and (
+            ($null -ne $grant['builtInControls'] -and ($grant['builtInControls'] -contains 'mfa')) -or
+            ($grant.ContainsKey('authenticationStrength') -and $null -ne $grant['authenticationStrength'])
+        )
         $incluyeRoles = ($null -ne $condUsers -and $null -ne $condUsers['includeRoles'] -and @($condUsers['includeRoles']).Count -gt 0)
         if ($pideMfa -and $incluyeRoles) {
             $politicasMfaAdmin += @{
@@ -1581,7 +1652,16 @@ function Invoke-FaseNotificar {
         }
     )
 
+    # Acotar envio de correos a los eventos propios de la fase ejecutada (evita duplicar alertas diarias en corridas semanales)
+    $clavesPermitidas = switch ($Fase) {
+        'Offboarding'  { @('Offboarding', 'ErroresEjecucion') }
+        'Eliminar'     { @('Eliminacion', 'ErroresEjecucion') }
+        'AuditoriaMFA' { @('AuditoriaMFA', 'ErroresEjecucion') }
+        default        { @('BloqueoCuentaNueva5d', 'Inactivos60d', 'PrivilegiadasInactivas', 'ServiciosInactivos', 'ExcepcionesVencidas', 'ErroresEjecucion') }
+    }
+
     foreach ($d in $despacho) {
+        if ($clavesPermitidas -notcontains $d.ClaveEvento) { continue }
         if ($d.Lista.Count -eq 0) { continue }
 
         # En modo simulacion, si existe destinatario especifico para SimulacionWhatIf, priorizarlo

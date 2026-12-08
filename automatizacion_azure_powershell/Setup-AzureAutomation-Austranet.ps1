@@ -3,12 +3,12 @@
     Aprovisionamiento inicial (una sola vez) para la Azure Automation Account de Austranet SpA.
 
 .DESCRIPTION
-    Ejecutado una unica vez por el Administrador de TI (Franco) con permisos elevados para:
+    Ejecutado una unica vez por el Administrador de TI con permisos elevados para:
       1) Otorgar a la System-Assigned Managed Identity de la Azure Automation Account los
          permisos de aplicacion exactos en Microsoft Graph bajo principio de minimo privilegio.
       2) Asignar el rol de Entra ID 'User Administrator' a la Managed Identity (evita Global Admin).
-      3) Configurar RBAC for Applications en Exchange Online para restringir Mail.Send
-         EXCLUSIVAMENTE al buzon remitente dedicado (corrige el fallo de correos del prototipo).
+      3) Configurar RBAC for Applications en Exchange Online para restringir el envio de correo
+         EXCLUSIVAMENTE al buzon remitente dedicado (sin otorgar Mail.Send global en Entra ID).
       4) Crear/validar las 3 listas de SharePoint con sus esquemas exactos via Microsoft Graph:
          - SGSI_EstadoIdentidades
          - SGSI_ResponsablesNotificacion (con filas iniciales precargadas)
@@ -30,11 +30,11 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$SharePointSiteUrl,
 
-    # Buzon remitente dedicado autorizado para enviar alertas (ej: automatizacion@austranet.cl)
+    # Buzon remitente dedicado autorizado para enviar alertas (ej: automatizacion@austranet.com)
     [Parameter(Mandatory = $true)]
     [string]$BuzonRemitente,
 
-    # Correo por defecto para precargar en la lista SGSI_ResponsablesNotificacion (ej: franco@austranet.cl)
+    # Correo por defecto para precargar en la lista SGSI_ResponsablesNotificacion (ej: soporte@austranet.com)
     [Parameter(Mandatory = $true)]
     [string]$CorreoResponsableTI,
 
@@ -84,9 +84,15 @@ $permisosRequeridos = @(
     'Policy.Read.All',                   # Auditar estado de politicas Conditional Access (MFA)
     'UserAuthenticationMethod.Read.All', # Auditar metodos MFA de administradores
     'Reports.Read.All',                  # Leer userRegistrationDetails (MFA)
-    'Mail.Send',                         # Enviar correos consolidados (acotado por Exchange RBAC)
     $(if ($UsarSitesSelected) { 'Sites.Selected' } else { 'Sites.ReadWrite.All' })
 )
+# IMPORTANTE (Principio de Minimo Privilegio Microsoft 365):
+# Cuando se usa Exchange RBAC for Applications ($ConfigurarExchangeRbac=$true), NO debe asignarse
+# Mail.Send a nivel global en Entra ID, ya que el permiso global de Entra ID anula el alcance acotado de RBAC.
+if (-not $ConfigurarExchangeRbac) {
+    Write-Warning "ConfigurarExchangeRbac=false: asignando Mail.Send global en Entra ID (menor aislamiento; recomendado activar Exchange RBAC)."
+    $permisosRequeridos += 'Mail.Send'
+}
 
 $asignacionesActuales = (Invoke-MgGraphRequest -Method GET -Uri "https://graph.microsoft.com/v1.0/servicePrincipals/$ManagedIdentityObjectId/appRoleAssignments" -OutputType Hashtable)['value']
 $rolesYaAsignados = @($asignacionesActuales | ForEach-Object { [string]$_['appRoleId'] })
@@ -142,34 +148,39 @@ $siteId = [string]$site['id']
 Write-Host "  Sitio resuelto: $($site['displayName']) ($siteId)" -ForegroundColor Green
 
 if ($UsarSitesSelected) {
-    $permisosSitio = (Invoke-MgGraphRequest -Method GET -Uri "https://graph.microsoft.com/v1.0/sites/$siteId/permissions" -OutputType Hashtable)['value']
-    $yaTienePermisoSitio = $false
-    foreach ($ps in $permisosSitio) {
-        if ($ps['grantedToIdentitiesV2']) {
-            foreach ($g in $ps['grantedToIdentitiesV2']) {
-                if ($g['application'] -and $g['application']['id'] -eq $miSp['appId']) {
-                    $yaTienePermisoSitio = $true
+    try {
+        $permisosSitio = (Invoke-MgGraphRequest -Method GET -Uri "https://graph.microsoft.com/v1.0/sites/$siteId/permissions" -OutputType Hashtable)['value']
+        $yaTienePermisoSitio = $false
+        foreach ($ps in $permisosSitio) {
+            if ($ps['grantedToIdentitiesV2']) {
+                foreach ($g in $ps['grantedToIdentitiesV2']) {
+                    if ($g['application'] -and $g['application']['id'] -eq $miSp['appId']) {
+                        $yaTienePermisoSitio = $true
+                    }
                 }
             }
         }
-    }
-    if (-not $yaTienePermisoSitio) {
-        $bodySitio = @{
-            roles = @('write')
-            grantedToIdentities = @(
-                @{
-                    application = @{
-                        id          = [string]$miSp['appId']
-                        displayName = [string]$miSp['displayName']
+        if (-not $yaTienePermisoSitio) {
+            $bodySitio = @{
+                roles = @('write')
+                grantedToIdentities = @(
+                    @{
+                        application = @{
+                            id          = [string]$miSp['appId']
+                            displayName = [string]$miSp['displayName']
+                        }
                     }
-                }
-            )
-        } | ConvertTo-Json -Depth 6
-        Invoke-MgGraphRequest -Method POST -Uri "https://graph.microsoft.com/v1.0/sites/$siteId/permissions" -Body $bodySitio -ContentType 'application/json' | Out-Null
-        Write-Host "  [+] Permiso granular Sites.Selected ('write') concedido solo a este sitio." -ForegroundColor Green
+                )
+            } | ConvertTo-Json -Depth 6
+            Invoke-MgGraphRequest -Method POST -Uri "https://graph.microsoft.com/v1.0/sites/$siteId/permissions" -Body $bodySitio -ContentType 'application/json' | Out-Null
+            Write-Host "  [+] Permiso granular Sites.Selected ('write') concedido solo a este sitio." -ForegroundColor Green
+        }
+        else {
+            Write-Host "  [OK] Permiso granular Sites.Selected ya existia en este sitio." -ForegroundColor DarkGray
+        }
     }
-    else {
-        Write-Host "  [OK] Permiso granular Sites.Selected ya existia en este sitio." -ForegroundColor DarkGray
+    catch {
+        Write-Warning "  [!] POST /sites/{siteId}/permissions requiere permiso de APLICACION Sites.FullControl.All (no delegado). Conceder permiso granular mediante PnP.PowerShell (Grant-PnPAzureADAppSitePermission -AppId '$($miSp['appId'])' -DisplayName '$($miSp['displayName'])' -Site '$SharePointSiteUrl' -Permissions Write) o ejecutar con -UsarSitesSelected:`$false."
     }
 }
 
@@ -319,6 +330,7 @@ if ($ConfigurarExchangeRbac) {
         New-ManagementRoleAssignment -Name $assignName -Role 'Application Mail.Send' -App $ManagedIdentityObjectId -CustomResourceScope $scopeName | Out-Null
         Write-Host "  [+] Rol 'Application Mail.Send' restringido exclusivamente al buzon '$BuzonRemitente'." -ForegroundColor Green
     }
+    Write-Host "  [i] Validar autorizacion efectiva con: Test-ServicePrincipalAuthorization -Identity '$ManagedIdentityObjectId' -Resource '$BuzonRemitente'" -ForegroundColor DarkGray
 
     if ($HabilitarOffboardingBuzonCompartido) {
         Write-Host "  [i] Para convertir buzones a Shared via Managed Identity, asignar tambien Exchange.ManageAsApp y rol Exchange Recipient Administrator." -ForegroundColor Yellow

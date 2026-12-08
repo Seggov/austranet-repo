@@ -4,13 +4,13 @@
     de Austranet (corte 28/10/2026) + bateria de manejo de errores criticos.
 
 .DESCRIPTION
-    Carga las funciones reales de ..\automatizacion_azure_powershell\RB-Austranet-GobernanzaIdentidades.ps1
+    Carga las funciones reales de ..\..\automatizacion_azure_powershell\RB-Austranet-GobernanzaIdentidades.ps1
     sin conectarse a Azure, ejecuta:
       - Bloque A: Evaluacion completa de las 495 cuentas del CSV al corte 2026-10-28 con log
         paso a paso de cada transicion de estado (100% enmascarado / sin PII).
-      - Bloque B: 10 escenarios de condiciones borde y manejo de errores clave (regla 5d sin MFA,
+      - Bloque B: 12 escenarios de condiciones borde y manejo de errores clave (regla 5d sin MFA,
         15 roles admin, buzon compartido, cuenta hibrida AD, HTTP 429 throttling, HTTP 403 sendMail,
-        aislamiento de fallo individual y disparo del Circuit Breaker).
+        disparo del Circuit Breaker, intentos fallidos recientes y offboarding de buzon compartido).
 
     Genera:
       - .\output_logs\output_powershell_completo.txt
@@ -26,7 +26,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$repoRoot = Split-Path -Parent $PSScriptRoot
+$repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $runbookPath = Join-Path $repoRoot 'automatizacion_azure_powershell\RB-Austranet-GobernanzaIdentidades.ps1'
 $outDir = Join-Path $PSScriptRoot 'output_logs'
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
@@ -64,6 +64,7 @@ $bootstrap = @"
 `$Fase = 'CicloDiario'
 `$Simulacion = `$true
 `$ModoInteractivo = `$false
+`$RegistrarBitacoraEnSimulacion = `$false
 `$DiasCuentaNuevaSinLogin = 5
 `$UsarDiasHabilesCuentaNueva = `$true
 `$DiasAlertaPreventiva = 30
@@ -232,10 +233,10 @@ foreach ($tl in $transicionesLog) {
 Add-Line ""
 
 # ==============================================================================
-# BLOQUE B: PRUEBAS DE CONDICIONES BORDE Y MANEJO DE ERRORES CRITICOS
+# BLOQUE B: PRUEBAS DE CONDICIONES BORDE Y MANEJO DE ERRORES CRITICOS (12 CASOS)
 # ==============================================================================
 Add-Line "--------------------------------------------------------------------------------"
-Add-Line "BLOQUE B: PRUEBAS DE CONDICIONES BORDE Y MANEJO DE ERRORES CRITICOS (10 CASOS)"
+Add-Line "BLOQUE B: PRUEBAS DE CONDICIONES BORDE Y MANEJO DE ERRORES CRITICOS (12 CASOS)"
 Add-Line "--------------------------------------------------------------------------------"
 
 $now = $script:FechaEjecucionUtc
@@ -298,7 +299,7 @@ function Invoke-MgGraphRequest {
     param($Method, $Uri, $OutputType, $ErrorAction, $Headers, $Body, $ContentType)
     $script:SimIntento429++
     if ($script:SimIntento429 -eq 1) {
-        throw [System.Exception]::new('Graph returned HTTP 429 Too Many Requests')
+        throw [System.Exception]::new('Graph returned HTTP 429 Too Many Requests (Retry-After: 1)')
     }
     return @{ value = @(@{ id = 'ok-after-retry' }) }
 }
@@ -306,7 +307,7 @@ $r08 = Invoke-GraphSafe -Method 'GET' -Uri 'https://graph.microsoft.com/v1.0/use
 Register-TestResult 'T08' 'Manejo de HTTP 429 Throttling Graph (backoff y recuperacion)' ($script:SimIntento429 -eq 2 -and $r08['value'][0]['id'] -eq 'ok-after-retry') `
     "Intento 1 devolvio HTTP 429 -> espera backoff -> Intento 2 exitoso (TotalIntentos=$($script:SimIntento429))."
 
-# Caso 09: Simulacion de fallo HTTP 403 en sendMail (fallo real del prototipo de Franco) — aislamiento sin abortar
+# Caso 09: Simulacion de fallo HTTP 403 en sendMail (aislamiento sin abortar corrida)
 function Invoke-MgGraphRequest {
     param($Method, $Uri, $OutputType, $ErrorAction, $Headers, $Body, $ContentType)
     if ($Uri -like '*/sendMail') {
@@ -315,11 +316,11 @@ function Invoke-MgGraphRequest {
     return @{ id = 'bitacora-ok' }
 }
 $erroresAntes = $script:Metricas.Errores
-$script:EventosNotificacion.BloqueosEjecutados.Add(@{ UPN='demo@austranet-demo.cl'; EstadoNuevo='Bloqueado_SinPrimerAcceso'; CriterioSGSI='Regla 5d'; Motivo='Test 403' })
-Invoke-FaseNotificar -SpCtx @{ SiteId='s'; ListaEstadoId='l1'; ListaBitacoraId='l3' } -MapaResponsables @{ SimulacionWhatIf=@('ti@austranet-demo.cl') } -Remitente 'auto@austranet-demo.cl'
+$script:EventosNotificacion.BloqueosEjecutados.Add(@{ UPN='demo@austranet-demo.com'; EstadoNuevo='Bloqueado_SinPrimerAcceso'; CriterioSGSI='Regla 5d'; Motivo='Test 403' })
+Invoke-FaseNotificar -SpCtx @{ SiteId='s'; ListaEstadoId='l1'; ListaBitacoraId='l3' } -MapaResponsables @{ SimulacionWhatIf=@('ti@austranet-demo.com') } -Remitente 'auto@austranet-demo.com'
 $r09Ok = ($script:Metricas.Errores -eq ($erroresAntes + 1))
-Register-TestResult 'T09' 'Aislamiento fallo HTTP 403 en sendMail (error real prototipo)' $r09Ok `
-    "Excepcion 403 capturada sin caida fatal del Runbook; contador Errores=$($script:Metricas.Errores). Fix: Setup-AzureAutomation-Austranet.ps1 (Exchange RBAC)."
+Register-TestResult 'T09' 'Aislamiento fallo HTTP 403 en sendMail (resiliencia notificaciones)' $r09Ok `
+    "Excepcion 403 capturada sin caida fatal del Runbook; contador Errores=$($script:Metricas.Errores). Mitigacion: Setup-AzureAutomation-Austranet.ps1 (Exchange RBAC)."
 
 # Caso 10: Disparo real del Circuit Breaker (anti-bloqueo masivo en produccion)
 $Simulacion = $false
@@ -327,7 +328,7 @@ $MaxBloqueosPorCorrida = 3
 $evalsCb = [System.Collections.Generic.List[hashtable]]::new()
 for ($k = 1; $k -le 5; $k++) {
     $evalsCb.Add(@{
-        ObjectId="cb-$k"; UPN="u$k@austranet-demo.cl"; AccountEnabled=$true; EsProtegida=$false;
+        ObjectId="cb-$k"; UPN="u$k@austranet-demo.com"; AccountEnabled=$true; EsProtegida=$false;
         EstadoNuevo='Candidato_Bloqueo_5d'; CriterioSGSI='Regla 5d'; Motivo='Test CB'; PrevFields=$null; SharePointItemId="sp-$k"
     })
 }
@@ -337,6 +338,19 @@ Invoke-FaseBloquear -SpCtx @{ SiteId='s'; ListaEstadoId='l1'; ListaBitacoraId='l
 $cbDisparado = ($script:Metricas.BloqueosAplicados -eq $bloqAntes) -and ($script:EventosNotificacion.ErroresEjecucion.Count -eq 1) -and ($script:EventosNotificacion.ErroresEjecucion[0].UPN -eq 'CIRCUIT-BREAKER')
 Register-TestResult 'T10' 'Circuit Breaker anti-bloqueo masivo (5 candidatos > tope 3)' $cbDisparado `
     "Bloqueos ejecutados=0 (abortado por seguridad) | Alerta critica generada: $($script:EventosNotificacion.ErroresEjecucion[0].Error)"
+$Simulacion = $true
+
+# Caso 11: Resistencia a fuerza bruta (intentos fallidos recientes en lastSignInDateTime NO reinician inactividad)
+$u11 = @{ id='t11'; displayName='Inactivo Atacado'; userPrincipalName='objetivo.fb@austranet-demo.com'; userType='Member'; accountEnabled=$true; createdDateTime=$now.AddDays(-500).ToString('o'); signInActivity=@{ lastSuccessfulSignInDateTime=$now.AddDays(-180).ToString('o'); lastSignInDateTime=$now.AddDays(-2).ToString('o') }; assignedLicenses=@(); onPremisesSyncEnabled=$false }
+$r11 = Resolve-ClasificacionUsuario -Usuario $u11 -RegistroPrevio $null -RolesAdmin @() -EnGrupoExclusion $false
+Register-TestResult 'T11' 'Intentos fallidos recientes no reinician inactividad (lastSuccessfulSignInDateTime)' ($r11.EstadoNuevo -eq 'Pendiente_Revision' -and $r11.DiasSinActividad -ge 180) `
+    "Estado=$($r11.EstadoNuevo) | DiasSinActividad=$($r11.DiasSinActividad)d (ignora intento fallido hace 2d) | Motivo=$($r11.Motivo)"
+
+# Caso 12: Offboarding de buzon compartido con licencia activa (flujo alcanzable antes de retencion)
+$u12 = @{ id='t12'; displayName='Buzon Con Licencia'; userPrincipalName='shared.lic@austranet-demo.com'; userType='Member'; accountEnabled=$false; createdDateTime=$now.AddDays(-400).ToString('o'); signInActivity=@{ lastSuccessfulSignInDateTime=$now.AddDays(-45).ToString('o') }; assignedLicenses=@(@{skuId='M365-BP'}); onPremisesSyncEnabled=$false }
+$r12 = Resolve-ClasificacionUsuario -Usuario $u12 -RegistroPrevio @{ BuzonCompartidoDependiente='Si'; TieneExcepcion='No'; EstadoCicloVida='Bloqueado_Inactividad'; FechaBloqueo=$now.AddDays(-45).ToString('o') } -RolesAdmin @() -EnGrupoExclusion $false
+Register-TestResult 'T12' 'Offboarding alcanzable para buzon compartido con licencia activa' ($r12.EstadoNuevo -eq 'Offboarding_Pendiente') `
+    "Estado=$($r12.EstadoNuevo) | Permite convertir a Shared y retirar licencia antes de pasar a Retencion_Buzon_Compartido."
 
 $totalPass = @($pruebasBorde | Where-Object { $_.Estado -eq 'PASS' }).Count
 $totalFail = @($pruebasBorde | Where-Object { $_.Estado -eq 'FAIL' }).Count

@@ -5,19 +5,19 @@
     "TotalMembers":  189,
     "TotalGuestsOmitidos":  306,
     "ConteoPorEstado":  {
-                            "Offboarding_Pendiente":  42,
-                            "Pendiente_Validacion_Datos":  7,
+                            "Offboarding_Pendiente":  48,
+                            "Pendiente_Validacion_Datos":  9,
                             "Alerta_Preventiva":  3,
-                            "Bloqueado_Inactividad":  20,
+                            "Bloqueado_Inactividad":  14,
                             "Protegida_Servicio_Inactiva":  6,
-                            "Pendiente_Revision":  52,
-                            "Activo":  59
+                            "Pendiente_Revision":  55,
+                            "Activo":  54
                         },
-    "PruebasBordePass":  10,
+    "PruebasBordePass":  12,
     "PruebasBordeFail":  0,
     "PruebasBordeDetalle":  [
                                 {
-                                    "Detalle":  "Estado=Candidato_Bloqueo_5d | Accion=Bloqueo automatico + RevokeSessions (NO elimina) | Motivo=Cuenta creada hace 8 dias (habiles) sin primer login ni MFA registrado; riesgo de fuerza bruta.",
+                                    "Detalle":  "Estado=Candidato_Bloqueo_5d | Accion=Bloqueo automatico + RevokeSessions (NO elimina) | Motivo=Cuenta creada hace 8 dias (habiles) sin primer login exitoso ni MFA registrado; riesgo de fuerza bruta.",
                                     "Nombre":  "Regla 5 dias sin primer login (anti fuerza bruta / MFA)",
                                     "Id":  "T01",
                                     "Estado":  "PASS"
@@ -65,8 +65,8 @@
                                     "Estado":  "PASS"
                                 },
                                 {
-                                    "Detalle":  "Excepcion 403 capturada sin caida fatal del Runbook; contador Errores=1. Fix: Setup-AzureAutomation-Austranet.ps1 (Exchange RBAC).",
-                                    "Nombre":  "Aislamiento fallo HTTP 403 en sendMail (error real prototipo)",
+                                    "Detalle":  "Excepcion 403 capturada sin caida fatal del Runbook; contador Errores=1. Mitigacion: Setup-AzureAutomation-Austranet.ps1 (Exchange RBAC).",
+                                    "Nombre":  "Aislamiento fallo HTTP 403 en sendMail (resiliencia notificaciones)",
                                     "Id":  "T09",
                                     "Estado":  "PASS"
                                 },
@@ -74,6 +74,18 @@
                                     "Detalle":  "Bloqueos ejecutados=0 (abortado por seguridad) | Alerta critica generada: CIRCUIT BREAKER ACTIVADO: se detectaron 5 cuentas a bloquear (tope seguro: 3). Revision manual obligatoria antes de bloquear masivamente.",
                                     "Nombre":  "Circuit Breaker anti-bloqueo masivo (5 candidatos \u003e tope 3)",
                                     "Id":  "T10",
+                                    "Estado":  "PASS"
+                                },
+                                {
+                                    "Detalle":  "Estado=Pendiente_Revision | DiasSinActividad=180d (ignora intento fallido hace 2d) | Motivo=Sin inicio de sesion exitoso hace 180 dias (umbral: 60). [Alerta: intentos fallidos recientes ignorados]",
+                                    "Nombre":  "Intentos fallidos recientes no reinician inactividad (lastSuccessfulSignInDateTime)",
+                                    "Id":  "T11",
+                                    "Estado":  "PASS"
+                                },
+                                {
+                                    "Detalle":  "Estado=Offboarding_Pendiente | Permite convertir a Shared y retirar licencia antes de pasar a Retencion_Buzon_Compartido.",
+                                    "Nombre":  "Offboarding alcanzable para buzon compartido con licencia activa",
+                                    "Id":  "T12",
                                     "Estado":  "PASS"
                                 }
                             ]

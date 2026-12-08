@@ -5,7 +5,7 @@ de Austranet (corte 28/10/2026) + bateria real HTTP/errores criticos + comparati
 
 Genera en ./output_logs/:
   1) output_python_completo.txt        -> Logs detallados paso a paso (100% sin PII)
-  2) preview_correo_consolidado.html   -> Vista previa real del correo HTML que recibira Franco
+  2) preview_correo_consolidado.html   -> Vista previa real del correo HTML consolidado de simulacion
   3) output_comparativa_paridad.txt    -> Certificacion de paridad 100% entre PowerShell y Python
 """
 
@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 OUT_DIR = Path(__file__).resolve().parent / "output_logs"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -218,10 +218,10 @@ def main() -> int:
     log.append("")
 
     # ==========================================================================
-    # BLOQUE B: 10 PRUEBAS DE CONDICIONES BORDE Y ERRORES HTTP REALES
+    # BLOQUE B: 12 PRUEBAS DE CONDICIONES BORDE Y ERRORES HTTP REALES
     # ==========================================================================
     log.append("--------------------------------------------------------------------------------")
-    log.append("BLOQUE B: PRUEBAS DE CONDICIONES BORDE Y MANEJO DE ERRORES CRITICOS (10 CASOS)")
+    log.append("BLOQUE B: PRUEBAS DE CONDICIONES BORDE Y MANEJO DE ERRORES CRITICOS (12 CASOS)")
     log.append("--------------------------------------------------------------------------------")
 
     pruebas: List[Dict[str, str]] = []
@@ -314,6 +314,12 @@ def main() -> int:
              f"Vigente={r07_vig['EstadoNuevo']} | Vencida={r07_ven['EstadoNuevo']} (genera alerta SGSI automatica).")
 
     # T08, T09, T10: Pruebas reales contra servidor HTTP mock local (GraphClient real + GobernanzaRunbook real)
+    # Asegurar que el trafico loopback del mock no sea interceptado por proxies corporativos
+    orig_no_proxy = os.environ.get("NO_PROXY")
+    orig_no_proxy_low = os.environ.get("no_proxy")
+    os.environ["NO_PROXY"] = "127.0.0.1,localhost"
+    os.environ["no_proxy"] = "127.0.0.1,localhost"
+
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _MockGraphHandler)
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -329,7 +335,7 @@ def main() -> int:
         reg_test("T08", "Manejo real de HTTP 429 Throttling Graph (Retry-After y recuperacion)", ok_429,
                  f"Intento 1 devolvio HTTP 429 con Retry-After:1 -> Intento 2 HTTP 200 OK (Intentos={_MockGraphState.attempts_429}).")
 
-        # T09: HTTP 403 real en /sendMail (fallo real del prototipo de Franco)
+        # T09: HTTP 403 real en /sendMail (aislamiento sin abortar corrida)
         args_sim = rb.build_arg_parser().parse_args(["--simulacion", "true", "--max-bloqueos-por-corrida", "3"])
         runner = rb.GobernanzaRunbook(graph=graph, args=args_sim, cfg=cfg)
         runner.sp_ctx = {"SiteId": "s", "ListaEstadoId": "l1", "ListaResponsablesId": "l2", "ListaBitacoraId": "l3"}
@@ -337,17 +343,17 @@ def main() -> int:
             "UPN": "USR-DEMO", "EstadoNuevo": "Bloqueado_SinPrimerAcceso", "CriterioSGSI": "Regla 5d", "Motivo": "Test 403"
         })
         err_before = runner.metricas["Errores"]
-        runner.fase_notificar({"SimulacionWhatIf": ["ti@austranet-demo.cl"]}, "auto@austranet-demo.cl")
+        runner.fase_notificar({"SimulacionWhatIf": ["ti@austranet-demo.com"]}, "auto@austranet-demo.com")
         ok_403 = runner.metricas["Errores"] == err_before + 1
-        reg_test("T09", "Aislamiento fallo real HTTP 403 en /sendMail (error real prototipo)", ok_403,
-                 f"Excepcion 403 capturada sin abortar Runbook; Errores={runner.metricas['Errores']}. Fix: Exchange RBAC for Applications.")
+        reg_test("T09", "Aislamiento fallo real HTTP 403 en /sendMail (resiliencia notificaciones)", ok_403,
+                 f"Excepcion 403 capturada sin abortar Runbook; Errores={runner.metricas['Errores']}. Mitigacion: Exchange RBAC for Applications.")
 
         # T10: Disparo real del Circuit Breaker (5 candidatos > tope 3 en produccion)
         args_prod = rb.build_arg_parser().parse_args(["--simulacion", "false", "--max-bloqueos-por-corrida", "3"])
         runner_cb = rb.GobernanzaRunbook(graph=graph, args=args_prod, cfg=cfg)
         runner_cb.sp_ctx = {"SiteId": "s", "ListaEstadoId": "l1", "ListaResponsablesId": "l2", "ListaBitacoraId": "l3"}
         evals_cb = [
-            {"ObjectId": f"cb-{k}", "UPN": f"u{k}@austranet-demo.cl", "AccountEnabled": True, "EsProtegida": False,
+            {"ObjectId": f"cb-{k}", "UPN": f"u{k}@austranet-demo.com", "AccountEnabled": True, "EsProtegida": False,
              "EstadoNuevo": "Candidato_Bloqueo_5d", "CriterioSGSI": "Regla 5d", "Motivo": "Test CB",
              "PrevFields": None, "SharePointItemId": f"sp-{k}"}
             for k in range(1, 6)
@@ -362,7 +368,36 @@ def main() -> int:
         reg_test("T10", "Circuit Breaker anti-bloqueo masivo (5 candidatos > tope 3)", ok_cb,
                  f"Bloqueos ejecutados=0 (abortado por seguridad) | Bitacora registrada={_MockGraphState.bitacora_posts} | {runner_cb.eventos['ErroresEjecucion'][0]['Error']}")
 
-        # Generar vista previa real del correo HTML consolidado para mostrar a Franco
+        # T11: Resistencia a fuerza bruta (intentos fallidos recientes en lastSignInDateTime NO reinician inactividad)
+        r11 = rb.clasificar_usuario(
+            {"id": "t11", "displayName": "Inactivo Atacado", "userPrincipalName": "objetivo.fb@austranet-demo.com", "userType": "Member",
+             "accountEnabled": True, "createdDateTime": (now - timedelta(days=500)).isoformat(),
+             "signInActivity": {
+                 "lastSuccessfulSignInDateTime": (now - timedelta(days=180)).isoformat(),
+                 "lastSignInDateTime": (now - timedelta(days=2)).isoformat(),
+             },
+             "assignedLicenses": [], "onPremisesSyncEnabled": False},
+            None, [], False, now, cfg,
+        )
+        reg_test("T11", "Intentos fallidos recientes no reinician inactividad (lastSuccessfulSignInDateTime)",
+                 r11["EstadoNuevo"] == "Pendiente_Revision" and (r11["DiasSinActividad"] or 0) >= 180,
+                 f"Estado={r11['EstadoNuevo']} | DiasSinActividad={r11['DiasSinActividad']}d (ignora intento fallido hace 2d) | Motivo={r11['Motivo']}")
+
+        # T12: Offboarding de buzon compartido con licencia activa (flujo alcanzable antes de retencion)
+        r12 = rb.clasificar_usuario(
+            {"id": "t12", "displayName": "Buzon Con Licencia", "userPrincipalName": "shared.lic@austranet-demo.com", "userType": "Member",
+             "accountEnabled": False, "createdDateTime": (now - timedelta(days=400)).isoformat(),
+             "signInActivity": {"lastSuccessfulSignInDateTime": (now - timedelta(days=45)).isoformat()},
+             "assignedLicenses": [{"skuId": "M365-BP"}], "onPremisesSyncEnabled": False},
+            {"BuzonCompartidoDependiente": "Si", "TieneExcepcion": "No", "EstadoCicloVida": "Bloqueado_Inactividad",
+             "FechaBloqueo": (now - timedelta(days=45)).isoformat()},
+            [], False, now, cfg,
+        )
+        reg_test("T12", "Offboarding alcanzable para buzon compartido con licencia activa",
+                 r12["EstadoNuevo"] == "Offboarding_Pendiente",
+                 f"Estado={r12['EstadoNuevo']} | Permite convertir a Shared y retirar licencia antes de pasar a Retencion_Buzon_Compartido.")
+
+        # Generar vista previa real del correo HTML consolidado de simulacion
         html_preview = runner._build_html_table(
             f"[SIMULACION] Aprobacion Requerida: Cuentas Inactivas > 60 dias ({conteo_estados.get('Pendiente_Revision', 0)} detectadas — muestra 12)",
             "Vista previa generada por el motor real del Runbook (datos enmascarados por NDA / Ley 21.719). En produccion el responsable aprueba en SharePoint 'SGSI_EstadoIdentidades'.",
@@ -372,6 +407,14 @@ def main() -> int:
         (OUT_DIR / "preview_correo_consolidado.html").write_text(html_preview, encoding="utf-8")
     finally:
         rb.GRAPH_BASE = orig_base
+        if orig_no_proxy is None:
+            os.environ.pop("NO_PROXY", None)
+        else:
+            os.environ["NO_PROXY"] = orig_no_proxy
+        if orig_no_proxy_low is None:
+            os.environ.pop("no_proxy", None)
+        else:
+            os.environ["no_proxy"] = orig_no_proxy_low
         server.shutdown()
         server.server_close()
 
@@ -394,7 +437,7 @@ def main() -> int:
     # ==========================================================================
     # GENERAR COMPARATIVA AUTOMATICA DE PARIDAD POWERSHELL vs PYTHON (.TXT)
     # ==========================================================================
-    ps_json_path = OUT_DIR / "resumen_powershell.json"
+    ps_json_path = Path(__file__).resolve().parent.parent / "powershell" / "output_logs" / "resumen_powershell.json"
     if ps_json_path.exists():
         ps_data = json.loads(ps_json_path.read_text(encoding="utf-8-sig"))
         ps_estados: Dict[str, int] = ps_data.get("ConteoPorEstado", {})
@@ -421,9 +464,9 @@ def main() -> int:
 
         comp.extend([
             "-" * 76,
-            f"{'Pruebas borde y errores (PASS/10)':<36} | {ps_data.get('PruebasBordePass', 0):>10} | {total_pass:>10} | {'IGUAL' if ps_data.get('PruebasBordePass') == total_pass else 'DIFERENTE':>10}",
+            f"{'Pruebas borde y errores (PASS/12)':<36} | {ps_data.get('PruebasBordePass', 0):>10} | {total_pass:>10} | {'IGUAL' if ps_data.get('PruebasBordePass') == total_pass else 'DIFERENTE':>10}",
             "",
-            f"RESULTADO GLOBAL DE PARIDAD: {'100% IDENTICOS (APROBADO PARA DEMO A FRANCO)' if (paridad_total and total_fail == 0 and ps_data.get('PruebasBordeFail', 1) == 0) else 'REVISAR DIFERENCIAS'}",
+            f"RESULTADO GLOBAL DE PARIDAD: {'100% IDENTICOS (VALIDADO PARA DESPLIEGUE EN AZURE AUTOMATION)' if (paridad_total and total_fail == 0 and ps_data.get('PruebasBordeFail', 1) == 0) else 'REVISAR DIFERENCIAS'}",
             "================================================================================",
         ])
         (OUT_DIR / "output_comparativa_paridad.txt").write_text("\n".join(comp) + "\n", encoding="utf-8")

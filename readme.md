@@ -1,18 +1,36 @@
-## 1. PowerShell (`automatizacion_azure_powershell/RB-Austranet-GobernanzaIdentidades.ps1`)
-* **Producción (Azure Automation · PowerShell 7.2):**
-  * Módulo requerido: `Microsoft.Graph.Authentication` (y opcional `ExchangeOnlineManagement` para convertir buzones a *Shared*).
-  * Conexión automática sin credenciales: `Connect-MgGraph -Identity` (y `Connect-ExchangeOnline -ManagedIdentity -Organization <tenant>`).
-  * Configuración: lee `Get-AutomationVariable` (`Austranet_SharePointSiteUrl`, `Austranet_BuzonRemitente`, `Austranet_GrupoExclusionId`, `Austranet_TenantDomain`).
-* **Pruebas locales (PC del administrador):**
-  * Ejecutar con `-ModoInteractivo $true` → abre login delegado con `Connect-MgGraph -Scopes ...`.
+# Gobernanza de Identidades — Austranet SpA (Azure Automation)
 
-## 2. Python (`automatizacion_azure_python/RB_Austranet_GobernanzaIdentidades.py`)
-* **Producción (Azure Automation · Python 3.10):**
-  * Sin paquetes externos obligatorios (usa solo librería estándar + `automationassets` nativo de Azure).
-  * Conexión automática sin credenciales: solicita el token Bearer de Graph a `IDENTITY_ENDPOINT` usando el header `X-IDENTITY-HEADER` (variables inyectadas por Azure Automation para la Managed Identity) y consulta Graph REST v1.0 por HTTPS (`Authorization: Bearer <token>`).
-  * Configuración: lee `automationassets.get_automation_variable(...)` con los mismos nombres de variables.
-* **Pruebas locales (PC del administrador):**
-  * Ejecutar con `--modo-interactivo true` → usa `AZURE_GRAPH_TOKEN` (variable de entorno) o login interactivo vía `azure-identity`.
+Runbooks de automatización para el ciclo de vida de cuentas y control MFA en Microsoft Entra ID (ISO/IEC 27001:2022), separados por lenguaje y validados offline con datos CSV.
 
-## 3. Aprovisionamiento previo (común para ambos)
-Ejecutar **una sola vez** `automatizacion_azure_powershell/Setup-AzureAutomation-Austranet.ps1` como administrador para otorgar a la misma **Managed Identity** los permisos mínimos en Graph, el rol `User Administrator`, el permiso `Sites.Selected` en SharePoint y la restricción **Exchange RBAC for Applications** sobre el buzón remitente.
+## Estructura
+
+```text
+austranet-repo/
+├── automatizacion_azure_python/      # Runbook Python 3.10+ (sin dependencias externas)
+├── automatizacion_azure_powershell/  # Runbook PowerShell 7.2+, Setup inicial y guía Azure
+├── data/
+│   ├── exportUsers_anonimizado_2026-10-28.csv   # Dataset anónimo (en Git)
+│   └── local_privado/                           # Dataset real local (excluido por .gitignore)
+└── pruebas_logs/
+    ├── python/                       # Suite principal de pruebas de robustez (Python) + logs
+    └── powershell/                   # Suite equivalente en PowerShell + logs
+```
+
+## Por qué el CSV en `data/` es anónimo y qué cambios se hicieron
+
+- **Por qué se anonimizó:** El archivo real (`data/local_privado/exportUsers_2026-10-28(in).csv`) contiene nombres reales, correos corporativos e IDs del tenant protegidos por NDA, `SGSI-POL-03` y la Ley N.º 21.719. Nunca se sube a GitHub; el archivo en `data/` es su espejo anónimo y produce exactamente la misma distribución de estados (`189` `Member` / `306` `Guest`).
+- **Columnas modificadas (4 de 8, en las 495 filas):**
+  - `id`: reemplazado por UUID v5 sintético.
+  - `displayName`: cambiado por etiquetas genéricas (`Colaborador Interno N`, `Invitado Externo N`, `Admin Corporativo N`, `Cuenta Servicio alerta/soporte N`).
+  - `userPrincipalName`: cambiado a dominios ficticios (`austranet-demo.cl` y `austranetdemo.onmicrosoft.com`), conservando solo prefijos técnicos (`admin-`, `svc-`) para mantener activas las reglas de exclusión.
+  - `identities`: reescrito con `issuer` y `issuerAssignedId` ficticios.
+- **Columnas intactas (4 de 8, sin cambios):** `userType`, `accountEnabled`, `creationType` y `signInActivity` (fechas reales de actividad).
+
+## Pruebas Offline
+
+Las pruebas de robustez se ejecutan de forma local y segura principalmente con **Python** (sin requerir permisos administrativos ni conexión a Azure); PowerShell permanece separado en su propia carpeta. Ver instrucciones breves en cada subcarpeta:
+
+- Python: [pruebas_logs/python/README.md](pruebas_logs/python/README.md) → `python .\pruebas_logs\python\probar_python.py`
+- PowerShell: [pruebas_logs/powershell/README.md](pruebas_logs/powershell/README.md) → `powershell -ExecutionPolicy Bypass -File .\pruebas_logs\powershell\probar_powershell.ps1`
+
+Para el despliegue paso a paso en Azure Automation Account, ver [automatizacion_azure_powershell/README_DESPLIEGUE_AZURE.md](automatizacion_azure_powershell/README_DESPLIEGUE_AZURE.md).

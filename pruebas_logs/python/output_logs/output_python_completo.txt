@@ -16,12 +16,12 @@ Universo leido del CSV        : 495 cuentas totales
   - Colaboradores (Member)    : 189 cuentas evaluadas por la maquina de estados
 
 Distribucion por Estado de la Maquina de Estados (189 Member):
-  - Activo                              :   59 cuentas
+  - Activo                              :   54 cuentas
   - Alerta_Preventiva                   :    3 cuentas
-  - Bloqueado_Inactividad               :   20 cuentas
-  - Offboarding_Pendiente               :   42 cuentas
-  - Pendiente_Revision                  :   52 cuentas
-  - Pendiente_Validacion_Datos          :    7 cuentas
+  - Bloqueado_Inactividad               :   14 cuentas
+  - Offboarding_Pendiente               :   48 cuentas
+  - Pendiente_Revision                  :   55 cuentas
+  - Pendiente_Validacion_Datos          :    9 cuentas
   - Protegida_Servicio_Inactiva         :    6 cuentas
 
 Nota tecnica sobre el CSV del 28/10/2026:
@@ -30,8 +30,8 @@ Nota tecnica sobre el CSV del 28/10/2026:
   bloqueos ciegos). En Azure Graph en vivo, al traer createdDateTime, esas cuentas pasan
   automaticamente a 'Candidato_Bloqueo_5d' (regla anti fuerza bruta sin MFA).
 
-Detalle paso a paso de transiciones detectadas (130 cuentas no-Activas):
-  [CAMBIO] USR-001 (ab***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=407d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
+Detalle paso a paso de transiciones detectadas (135 cuentas no-Activas):
+  [CAMBIO] USR-001 (ab***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=835d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-002 (Ac***@***) | Habilitada | SinRegistro -> Pendiente_Validacion_Datos       | UltAct=SinLogin  | Regla=Validacion de Integridad de Datos
   [CAMBIO] USR-003 (ad***@***) | Habilitada | SinRegistro -> Protegida_Servicio_Inactiva      | UltAct=SinLogin  | Regla=SGSI-PRO-07 Cuenta Servicio/Excluida Inactiva (SLA 10 dias habiles)
   [CAMBIO] USR-004 (ad***@***) | Bloqueada  | SinRegistro -> Bloqueado_Inactividad            | UltAct=SinLogin  | Regla=SGSI-PRO-06 Cuenta Deshabilitada
@@ -41,28 +41,29 @@ Detalle paso a paso de transiciones detectadas (130 cuentas no-Activas):
   [CAMBIO] USR-009 (al***@***) | Habilitada | SinRegistro -> Pendiente_Validacion_Datos       | UltAct=SinLogin  | Regla=Validacion de Integridad de Datos
   [CAMBIO] USR-011 (Al***@***) | Habilitada | SinRegistro -> Protegida_Servicio_Inactiva      | UltAct=SinLogin  | Regla=SGSI-PRO-07 Cuenta Servicio/Excluida Inactiva (SLA 10 dias habiles)
   [CAMBIO] USR-013 (am***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=805d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
-  [CAMBIO] USR-014 (an***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1048d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
-  [CAMBIO] USR-015 (am***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=243d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
+  [CAMBIO] USR-014 (an***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1563d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
+  [CAMBIO] USR-015 (am***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=713d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-016 (an***@***) | Habilitada | SinRegistro -> Alerta_Preventiva                | UltAct=38d       | Regla=SGSI-PRO-07 Monitoreo Preventivo
   [CAMBIO] USR-018 (ar***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1729d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-019 (as***@***) | Bloqueada  | SinRegistro -> Bloqueado_Inactividad            | UltAct=SinLogin  | Regla=SGSI-PRO-06 Cuenta Deshabilitada
-  [CAMBIO] USR-020 (ar***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=363d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
-  [CAMBIO] USR-023 (ay***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=317d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
-  [CAMBIO] USR-024 (ab***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=317d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
-  [CAMBIO] USR-025 (be***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=156d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
+  [CAMBIO] USR-020 (ar***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=631d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
+  [CAMBIO] USR-023 (ay***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=532d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
+  [CAMBIO] USR-024 (ab***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=589d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
+  [CAMBIO] USR-025 (be***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=351d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-026 (br***@***) | Habilitada | SinRegistro -> Alerta_Preventiva                | UltAct=40d       | Regla=SGSI-PRO-07 Monitoreo Preventivo
   [CAMBIO] USR-027 (ca***@***) | Bloqueada  | SinRegistro -> Bloqueado_Inactividad            | UltAct=SinLogin  | Regla=SGSI-PRO-06 Cuenta Deshabilitada
-  [CAMBIO] USR-030 (ca***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=405d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
+  [CAMBIO] USR-029 (ca***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=1335d     | Regla=SGSI-PRO-06 Inactividad > 60 dias
+  [CAMBIO] USR-030 (ca***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=1168d     | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-031 (ca***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1813d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-033 (ch***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=1426d     | Regla=SGSI-PRO-06 Inactividad > 60 dias
-  [CAMBIO] USR-038 (cr***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=103d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
+  [CAMBIO] USR-038 (cr***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=175d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-039 (cr***@***) | Bloqueada  | SinRegistro -> Bloqueado_Inactividad            | UltAct=SinLogin  | Regla=SGSI-PRO-06 Cuenta Deshabilitada
-  [CAMBIO] USR-040 (cr***@***) | Bloqueada  | SinRegistro -> Bloqueado_Inactividad            | UltAct=1d        | Regla=SGSI-PRO-06 Cuenta Deshabilitada
+  [CAMBIO] USR-040 (cr***@***) | Bloqueada  | SinRegistro -> Bloqueado_Inactividad            | UltAct=20d       | Regla=SGSI-PRO-06 Cuenta Deshabilitada
   [CAMBIO] USR-041 (cr***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=1287d     | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-042 (cr***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=907d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-044 (da***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1078d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
-  [CAMBIO] USR-045 (da***@***) | Bloqueada  | SinRegistro -> Bloqueado_Inactividad            | UltAct=5d        | Regla=SGSI-PRO-06 Cuenta Deshabilitada
-  [CAMBIO] USR-046 (ds***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=405d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
+  [CAMBIO] USR-045 (da***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=42d       | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
+  [CAMBIO] USR-046 (ds***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=1058d     | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-047 (Da***@***) | Habilitada | SinRegistro -> Pendiente_Validacion_Datos       | UltAct=SinLogin  | Regla=Validacion de Integridad de Datos
   [CAMBIO] USR-048 (de***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=93d       | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-050 (de***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=1251d     | Regla=SGSI-PRO-06 Inactividad > 60 dias
@@ -72,101 +73,105 @@ Detalle paso a paso de transiciones detectadas (130 cuentas no-Activas):
   [CAMBIO] USR-056 (di***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=652d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-057 (dm***@***) | Bloqueada  | SinRegistro -> Bloqueado_Inactividad            | UltAct=SinLogin  | Regla=SGSI-PRO-06 Cuenta Deshabilitada
   [CAMBIO] USR-059 (en***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1889d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
-  [CAMBIO] USR-060 (er***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=569d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
+  [CAMBIO] USR-060 (er***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=578d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-061 (es***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=1959d     | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-062 (et***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1699d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
-  [CAMBIO] USR-063 (fa***@***) | Bloqueada  | SinRegistro -> Bloqueado_Inactividad            | UltAct=5d        | Regla=SGSI-PRO-06 Cuenta Deshabilitada
+  [CAMBIO] USR-063 (fa***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=57d       | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-064 (fa***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1896d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-065 (fe***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=1373d     | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-066 (fe***@***) | Habilitada | SinRegistro -> Pendiente_Validacion_Datos       | UltAct=SinLogin  | Regla=Validacion de Integridad de Datos
   [CAMBIO] USR-067 (fe***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1903d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
-  [CAMBIO] USR-071 (Fl***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=218d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
-  [CAMBIO] USR-072 (fr***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=855d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
+  [CAMBIO] USR-071 (Fl***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=433d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
+  [CAMBIO] USR-072 (fr***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=856d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-073 (fr***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1895d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-074 (fr***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=2014d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-075 (fr***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1066d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-076 (Fr***@***) | Habilitada | SinRegistro -> Protegida_Servicio_Inactiva      | UltAct=SinLogin  | Regla=SGSI-PRO-07 Cuenta Servicio/Excluida Inactiva (SLA 10 dias habiles)
   [CAMBIO] USR-079 (ga***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=1512d     | Regla=SGSI-PRO-06 Inactividad > 60 dias
-  [CAMBIO] USR-080 (ga***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=160d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
-  [CAMBIO] USR-081 (ge***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=174d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
+  [CAMBIO] USR-080 (ga***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=248d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
+  [CAMBIO] USR-081 (ge***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=238d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-082 (gr***@***) | Bloqueada  | SinRegistro -> Bloqueado_Inactividad            | UltAct=SinLogin  | Regla=SGSI-PRO-06 Cuenta Deshabilitada
-  [CAMBIO] USR-083 (Ha***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=113d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
+  [CAMBIO] USR-083 (Ha***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=237d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-084 (ha***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1271d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-085 (he***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=550d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-086 (hu***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=1162d     | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-087 (ig***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=1506d     | Regla=SGSI-PRO-06 Inactividad > 60 dias
-  [CAMBIO] USR-088 (ig***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=332d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
-  [CAMBIO] USR-092 (in***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=78d       | Regla=SGSI-PRO-06 Inactividad > 60 dias
+  [CAMBIO] USR-088 (ig***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=516d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
+  [CAMBIO] USR-090 (in***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=708d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
+  [CAMBIO] USR-092 (in***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=152d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-094 (ja***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=475d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-098 (Jo***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1815d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-100 (jo***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=1081d     | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-101 (jc***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=2091d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
-  [CAMBIO] USR-102 (jo***@***) | Bloqueada  | SinRegistro -> Bloqueado_Inactividad            | UltAct=1d        | Regla=SGSI-PRO-06 Cuenta Deshabilitada
+  [CAMBIO] USR-102 (jo***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=239d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-104 (gr***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1987d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
-  [CAMBIO] USR-105 (jo***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=41d       | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
+  [CAMBIO] USR-105 (jo***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=90d       | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-106 (jo***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=1430d     | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-107 (jm***@***) | Bloqueada  | SinRegistro -> Bloqueado_Inactividad            | UltAct=SinLogin  | Regla=SGSI-PRO-06 Cuenta Deshabilitada
-  [CAMBIO] USR-111 (ju***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1047d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
-  [CAMBIO] USR-112 (ka***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=38d       | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
-  [CAMBIO] USR-114 (le***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=113d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
+  [CAMBIO] USR-109 (jo***@***) | Habilitada | SinRegistro -> Pendiente_Validacion_Datos       | UltAct=SinLogin  | Regla=Alerta Seguridad - Solo Intentos Fallidos Sin Acceso Exitoso
+  [CAMBIO] USR-111 (ju***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1190d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
+  [CAMBIO] USR-112 (ka***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=237d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
+  [CAMBIO] USR-114 (le***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=429d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-115 (li***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=692d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-117 (lb***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=132d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
-  [CAMBIO] USR-118 (lu***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=313d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
+  [CAMBIO] USR-118 (lu***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=937d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-119 (lu***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=253d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
-  [CAMBIO] USR-120 (lu***@***) | Bloqueada  | SinRegistro -> Bloqueado_Inactividad            | UltAct=6d        | Regla=SGSI-PRO-06 Cuenta Deshabilitada
-  [CAMBIO] USR-121 (lu***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=116d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
+  [CAMBIO] USR-120 (lu***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=251d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
+  [CAMBIO] USR-121 (lu***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=152d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-123 (ma***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=369d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
+  [CAMBIO] USR-125 (ma***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=271d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-129 (ma***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=553d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-130 (mg***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=2079d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-131 (ma***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=842d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-132 (ma***@***) | Habilitada | SinRegistro -> Pendiente_Validacion_Datos       | UltAct=SinLogin  | Regla=Validacion de Integridad de Datos
-  [CAMBIO] USR-134 (ma***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=53d       | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
-  [CAMBIO] USR-136 (ma***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1049d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
+  [CAMBIO] USR-134 (ma***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=170d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
+  [CAMBIO] USR-136 (ma***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1330d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-137 (mi***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1972d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
-  [CAMBIO] USR-140 (ni***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=98d       | Regla=SGSI-PRO-06 Inactividad > 60 dias
+  [CAMBIO] USR-140 (ni***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=229d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-141 (Ni***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1808d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-142 (ni***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=1643d     | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-143 (dd***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=1939d     | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-144 (os***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=591d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-145 (pa***@***) | Habilitada | SinRegistro -> Pendiente_Validacion_Datos       | UltAct=SinLogin  | Regla=Validacion de Integridad de Datos
   [CAMBIO] USR-146 (pa***@***) | Habilitada | SinRegistro -> Pendiente_Validacion_Datos       | UltAct=SinLogin  | Regla=Validacion de Integridad de Datos
-  [CAMBIO] USR-147 (pa***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=268d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
+  [CAMBIO] USR-147 (pa***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=656d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-149 (dd***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=2036d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
-  [CAMBIO] USR-150 (pe***@***) | Bloqueada  | SinRegistro -> Bloqueado_Inactividad            | UltAct=0d        | Regla=SGSI-PRO-06 Cuenta Deshabilitada
+  [CAMBIO] USR-150 (pe***@***) | Bloqueada  | SinRegistro -> Bloqueado_Inactividad            | UltAct=19d       | Regla=SGSI-PRO-06 Cuenta Deshabilitada
+  [CAMBIO] USR-151 (po***@***) | Habilitada | SinRegistro -> Pendiente_Validacion_Datos       | UltAct=SinLogin  | Regla=Alerta Seguridad - Solo Intentos Fallidos Sin Acceso Exitoso
   [CAMBIO] USR-152 (re***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=66d       | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-153 (re***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=441d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
-  [CAMBIO] USR-154 (ro***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=351d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
-  [CAMBIO] USR-155 (ro***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=120d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
+  [CAMBIO] USR-154 (ro***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=505d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
+  [CAMBIO] USR-155 (ro***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=341d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-156 (ro***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1734d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-157 (rc***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1581d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-158 (Ro***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=2129d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-159 (ro***@***) | Bloqueada  | SinRegistro -> Bloqueado_Inactividad            | UltAct=SinLogin  | Regla=SGSI-PRO-06 Cuenta Deshabilitada
   [CAMBIO] USR-161 (dd***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=251d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
-  [CAMBIO] USR-162 (sa***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=896d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
+  [CAMBIO] USR-162 (sa***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=907d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-166 (se***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=1162d     | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-168 (dd***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=2018d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-169 (se***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=2161d     | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-171 (ti***@***) | Habilitada | SinRegistro -> Alerta_Preventiva                | UltAct=36d       | Regla=SGSI-PRO-07 Monitoreo Preventivo
   [CAMBIO] USR-172 (si***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=707d      | Regla=SGSI-PRO-06 Inactividad > 60 dias
-  [CAMBIO] USR-173 (So***@***) | Bloqueada  | SinRegistro -> Bloqueado_Inactividad            | UltAct=9d        | Regla=SGSI-PRO-06 Cuenta Deshabilitada
+  [CAMBIO] USR-173 (So***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=170d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-174 (so***@***) | Bloqueada  | SinRegistro -> Bloqueado_Inactividad            | UltAct=SinLogin  | Regla=SGSI-PRO-06 Cuenta Deshabilitada
-  [CAMBIO] USR-175 (so***@***) | Bloqueada  | SinRegistro -> Bloqueado_Inactividad            | UltAct=1d        | Regla=SGSI-PRO-06 Cuenta Deshabilitada
-  [CAMBIO] USR-177 (so***@***) | Habilitada | SinRegistro -> Protegida_Servicio_Inactiva      | UltAct=441d      | Regla=SGSI-PRO-07 Cuenta Servicio/Excluida Inactiva (SLA 10 dias habiles)
+  [CAMBIO] USR-175 (so***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=120d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
+  [CAMBIO] USR-177 (so***@***) | Habilitada | SinRegistro -> Protegida_Servicio_Inactiva      | UltAct=532d      | Regla=SGSI-PRO-07 Cuenta Servicio/Excluida Inactiva (SLA 10 dias habiles)
   [CAMBIO] USR-178 (so***@***) | Habilitada | SinRegistro -> Protegida_Servicio_Inactiva      | UltAct=SinLogin  | Regla=SGSI-PRO-07 Cuenta Servicio/Excluida Inactiva (SLA 10 dias habiles)
   [CAMBIO] USR-179 (Su***@***) | Bloqueada  | SinRegistro -> Bloqueado_Inactividad            | UltAct=SinLogin  | Regla=SGSI-PRO-06 Cuenta Deshabilitada
   [CAMBIO] USR-180 (ta***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=1332d     | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-181 (ta***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=1269d     | Regla=SGSI-PRO-06 Inactividad > 60 dias
-  [CAMBIO] USR-182 (us***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=1047d     | Regla=SGSI-PRO-06 Inactividad > 60 dias
+  [CAMBIO] USR-182 (us***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=1778d     | Regla=SGSI-PRO-06 Inactividad > 60 dias
   [CAMBIO] USR-183 (va***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=1614d     | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
-  [CAMBIO] USR-184 (va***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=312d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
+  [CAMBIO] USR-184 (va***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=877d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
   [CAMBIO] USR-188 (vi***@***) | Habilitada | SinRegistro -> Pendiente_Revision               | UltAct=1322d     | Regla=SGSI-PRO-06 Inactividad > 60 dias
-  [CAMBIO] USR-189 (xi***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=113d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
+  [CAMBIO] USR-189 (xi***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=239d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
 
 --------------------------------------------------------------------------------
-BLOQUE B: PRUEBAS DE CONDICIONES BORDE Y MANEJO DE ERRORES CRITICOS (10 CASOS)
+BLOQUE B: PRUEBAS DE CONDICIONES BORDE Y MANEJO DE ERRORES CRITICOS (12 CASOS)
 --------------------------------------------------------------------------------
   [PASS] T01 - Regla 5 dias sin primer login (anti fuerza bruta / MFA)
-         Log: Estado=Candidato_Bloqueo_5d | Accion=Bloqueo automatico + RevokeSessions (NO elimina) | Motivo=Cuenta creada hace 8 dias (habiles) sin primer login ni MFA registrado; riesgo de fuerza bruta.
+         Log: Estado=Candidato_Bloqueo_5d | Accion=Bloqueo automatico + RevokeSessions (NO elimina) | Motivo=Cuenta creada hace 8 dias (habiles) sin primer login exitoso ni MFA registrado; riesgo de fuerza bruta.
   [PASS] T02 - Inactividad > 60 dias (control semiautomatizado SharePoint)
          Log: Estado=Pendiente_Revision | Sin AprobacionBloqueo=Aprobado en SharePoint NO bloquea; envia alerta 5d habiles.
   [PASS] T03 - Proteccion 15 roles administrativos (nunca bloqueo automatico)
@@ -181,16 +186,20 @@ BLOQUE B: PRUEBAS DE CONDICIONES BORDE Y MANEJO DE ERRORES CRITICOS (10 CASOS)
          Log: Vigente=Excepcion_Vigente | Vencida=Excepcion_Vencida (genera alerta SGSI automatica).
   [PASS] T08 - Manejo real de HTTP 429 Throttling Graph (Retry-After y recuperacion)
          Log: Intento 1 devolvio HTTP 429 con Retry-After:1 -> Intento 2 HTTP 200 OK (Intentos=2).
-  [PASS] T09 - Aislamiento fallo real HTTP 403 en /sendMail (error real prototipo)
-         Log: Excepcion 403 capturada sin abortar Runbook; Errores=1. Fix: Exchange RBAC for Applications.
+  [PASS] T09 - Aislamiento fallo real HTTP 403 en /sendMail (resiliencia notificaciones)
+         Log: Excepcion 403 capturada sin abortar Runbook; Errores=1. Mitigacion: Exchange RBAC for Applications.
   [PASS] T10 - Circuit Breaker anti-bloqueo masivo (5 candidatos > tope 3)
          Log: Bloqueos ejecutados=0 (abortado por seguridad) | Bitacora registrada=1 | CIRCUIT BREAKER ACTIVADO: se detectaron 5 cuentas a bloquear (tope seguro: 3). Revision manual obligatoria antes de bloquear masivamente.
+  [PASS] T11 - Intentos fallidos recientes no reinician inactividad (lastSuccessfulSignInDateTime)
+         Log: Estado=Pendiente_Revision | DiasSinActividad=180d (ignora intento fallido hace 2d) | Motivo=Sin inicio de sesion exitoso hace 180 dias (umbral: 60). [Alerta: intentos fallidos recientes ignorados]
+  [PASS] T12 - Offboarding alcanzable para buzon compartido con licencia activa
+         Log: Estado=Offboarding_Pendiente | Permite convertir a Shared y retirar licencia antes de pasar a Retencion_Buzon_Compartido.
 
 ================================================================================
 RESUMEN FINAL PRUEBA PYTHON
   CSV evaluado          : 495 cuentas (189 Member / 306 Guest)
-  Accion bloqueo (>60d) : 52 cuentas pendientes de aprobacion
-  Offboarding pendiente : 42 cuentas bloqueadas >= 30d
+  Accion bloqueo (>60d) : 55 cuentas pendientes de aprobacion
+  Offboarding pendiente : 48 cuentas bloqueadas >= 30d
   Protegidas especiales : 6 cuentas (nunca bloqueo automatico)
-  Pruebas borde/errores : PASS=10 / FAIL=0
+  Pruebas borde/errores : PASS=12 / FAIL=0
 ================================================================================
