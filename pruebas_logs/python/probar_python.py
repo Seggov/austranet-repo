@@ -70,6 +70,9 @@ def load_entra_csv(path: Path) -> List[Dict[str, str]]:
 class _MockGraphState:
     attempts_429 = 0
     bitacora_posts = 0
+    last_sp_patch: Dict[str, Any] = {}
+    last_bitacora_body: Dict[str, Any] = {}
+    msi_calls = 0
 
 
 class _MockGraphHandler(http.server.BaseHTTPRequestHandler):
@@ -77,6 +80,64 @@ class _MockGraphHandler(http.server.BaseHTTPRequestHandler):
         return  # Silenciar stderr del servidor mock
 
     def do_GET(self) -> None:
+        if self.path.startswith("/msi-token"):
+            _MockGraphState.msi_calls += 1
+            if "api-version=" not in self.path:
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"error":"api-version required on fallback host"}')
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"access_token":"mock-msi-token-ok"}')
+            return
+        if self.path.startswith("/users?"):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            payload = {"value": [
+                {"id": "u-1", "userPrincipalName": "u1@austranet-demo.cl", "userType": "Member", "accountEnabled": True},
+                {"id": "u-2", "userPrincipalName": "u2@austranet-demo.cl", "userType": "Member", "accountEnabled": True},
+            ]}
+            self.wfile.write(json.dumps(payload).encode("utf-8"))
+            return
+        if self.path.startswith("/directoryRoles"):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            payload = {"value": [{
+                "displayName": "User Administrator",
+                "members": [
+                    {"@odata.type": "#microsoft.graph.servicePrincipal", "id": "mi-sp-001", "displayName": "AA-ManagedIdentity"},
+                    {"@odata.type": "#microsoft.graph.user", "id": "adm-hum-01", "userPrincipalName": "admin.real@austranet-demo.cl"},
+                ],
+            }]}
+            self.wfile.write(json.dumps(payload).encode("utf-8"))
+            return
+        if self.path.startswith("/identity/conditionalAccess/policies"):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            payload = {"value": [{
+                "displayName": "CA-MFA-AllUsers-ReportOnly",
+                "state": "enabledForReportingButNotEnforced",
+                "grantControls": {"builtInControls": ["mfa"]},
+                "conditions": {"users": {"includeUsers": ["All"], "excludeUsers": []}, "applications": {"includeApplications": ["All"]}},
+            }]}
+            self.wfile.write(json.dumps(payload).encode("utf-8"))
+            return
+        if self.path.startswith("/reports/authenticationMethods/userRegistrationDetails"):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            payload = {"value": [{
+                "id": "adm-hum-01", "userPrincipalName": "admin.real@austranet-demo.cl",
+                "isMfaRegistered": True, "methodsRegistered": ["microsoftAuthenticatorPush"],
+            }]}
+            self.wfile.write(json.dumps(payload).encode("utf-8"))
+            return
         if self.path.startswith("/test429"):
             _MockGraphState.attempts_429 += 1
             if _MockGraphState.attempts_429 == 1:
@@ -94,10 +155,21 @@ class _MockGraphHandler(http.server.BaseHTTPRequestHandler):
         self.send_response(404)
         self.end_headers()
 
+    def do_PATCH(self) -> None:
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length) if length else b"{}"
+        try:
+            _MockGraphState.last_sp_patch = json.loads(raw.decode("utf-8"))
+        except Exception:
+            _MockGraphState.last_sp_patch = {}
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(b'{"id":"patched"}')
+
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
-        if length:
-            self.rfile.read(length)
+        raw = self.rfile.read(length) if length else b"{}"
         if "/sendMail" in self.path:
             self.send_response(403)
             self.send_header("Content-Type", "application/json")
@@ -106,6 +178,10 @@ class _MockGraphHandler(http.server.BaseHTTPRequestHandler):
             return
         if "/items" in self.path:
             _MockGraphState.bitacora_posts += 1
+            try:
+                _MockGraphState.last_bitacora_body = json.loads(raw.decode("utf-8"))
+            except Exception:
+                _MockGraphState.last_bitacora_body = {}
             self.send_response(201)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -218,10 +294,10 @@ def main() -> int:
     log.append("")
 
     # ==========================================================================
-    # BLOQUE B: 12 PRUEBAS DE CONDICIONES BORDE Y ERRORES HTTP REALES
+    # BLOQUE B: 16 PRUEBAS DE CONDICIONES BORDE Y ERRORES HTTP REALES
     # ==========================================================================
     log.append("--------------------------------------------------------------------------------")
-    log.append("BLOQUE B: PRUEBAS DE CONDICIONES BORDE Y MANEJO DE ERRORES CRITICOS (12 CASOS)")
+    log.append("BLOQUE B: PRUEBAS DE CONDICIONES BORDE Y MANEJO DE ERRORES CRITICOS (16 CASOS)")
     log.append("--------------------------------------------------------------------------------")
 
     pruebas: List[Dict[str, str]] = []
@@ -397,6 +473,89 @@ def main() -> int:
                  r12["EstadoNuevo"] == "Offboarding_Pendiente",
                  f"Estado={r12['EstadoNuevo']} | Permite convertir a Shared y retirar licencia antes de pasar a Retencion_Buzon_Compartido.")
 
+        # T13: Guardrail grupo piloto vacio (--grupo-piloto-id con 0 miembros NO cae al tenant completo)
+        args_piloto = rb.build_arg_parser().parse_args(["--simulacion", "true", "--grupo-piloto-id", "grp-vacio-001"])
+        runner_pil = rb.GobernanzaRunbook(graph=graph, args=args_piloto, cfg=cfg)
+        alcance_vacio = runner_pil.get_usuarios_alcance(set())
+        reg_test("T13", "Grupo piloto vacio no escala al tenant completo (--grupo-piloto-id seguro)",
+                 len(alcance_vacio) == 0,
+                 f"Usuarios devueltos={len(alcance_vacio)} (evita ejecutar sobre todo el tenant si el grupo piloto esta vacio).")
+
+        # T14: Exclusion de Managed Identity (servicePrincipal) en roles admin + validacion CA Report-Only
+        args_mfa = rb.build_arg_parser().parse_args(["--fase", "AuditoriaMFA", "--simulacion", "false"])
+        runner_mfa = rb.GobernanzaRunbook(graph=graph, args=args_mfa, cfg=cfg)
+        runner_mfa.sp_ctx = {"SiteId": "s", "ListaEstadoId": "l1", "ListaResponsablesId": "l2", "ListaBitacoraId": "l3"}
+        roles_cargados = runner_mfa.get_roles_admin()
+        runner_mfa.fase_auditoria_mfa(roles_cargados)
+        bit_fields = (_MockGraphState.last_bitacora_body.get("fields") or {})
+        ok_t14 = (
+            "mi-sp-001" not in roles_cargados
+            and "adm-hum-01" in roles_cargados
+            and bit_fields.get("EstadoNuevo") == "ConBrechas"
+        )
+        reg_test("T14", "Exclusion Managed Identity en AuditoriaMFA y deteccion CA Report-Only",
+                 ok_t14,
+                 f"AdminsHumanos={list(roles_cargados.keys())} (ignora servicePrincipal) | CA ReportOnly -> {bit_fields.get('EstadoNuevo')}.")
+
+        # T15: Normalizacion de PARAMETERS de Azure Portal y URL SharePoint copiada de navegador
+        norm_argv = rb.normalize_azure_argv(["", "  ", "--fase AuditoriaMFA --simulacion false"])
+        parsed_norm = rb.build_arg_parser().parse_args(norm_argv)
+        clean_sp = rb.GobernanzaRunbook.normalize_sharepoint_site_url(
+            "austranet.sharepoint.com/sites/Soporte/Lists/SGSI_EstadoIdentidades/AllItems.aspx"
+        )
+        ok_t15 = (parsed_norm.fase == "AuditoriaMFA" and parsed_norm.simulacion is False
+                  and clean_sp == "https://austranet.sharepoint.com/sites/Soporte")
+        reg_test("T15", "Normalizacion de PARAMETERS Azure Portal y URL SharePoint con /Lists/",
+                 ok_t15,
+                 f"argv={norm_argv} | SharePoint limpio='{clean_sp}'.")
+
+        # T16: Limpieza de aprobaciones/FechaBloqueo al rehabilitar cuenta + fallback IDENTITY_ENDPOINT
+        _MockGraphState.last_sp_patch = {}
+        args_rehab = rb.build_arg_parser().parse_args(["--simulacion", "false"])
+        runner_rehab = rb.GobernanzaRunbook(graph=graph, args=args_rehab, cfg=cfg)
+        runner_rehab.sp_ctx = {"SiteId": "s", "ListaEstadoId": "l1", "ListaResponsablesId": "l2", "ListaBitacoraId": "l3"}
+        u_rehab = {
+            "id": "u-rehab-1", "displayName": "Rehabilitado", "userPrincipalName": "rehab@austranet-demo.cl",
+            "userType": "Member", "accountEnabled": True,
+            "createdDateTime": (now - timedelta(days=300)).isoformat(),
+            "signInActivity": {"lastSuccessfulSignInDateTime": datetime.now(timezone.utc).isoformat()},
+            "assignedLicenses": [], "onPremisesSyncEnabled": False,
+        }
+        prev_sp_rehab = {
+            "u-rehab-1": {
+                "id": "item-99",
+                "fields": {
+                    "ObjectId": "u-rehab-1", "EstadoCicloVida": "Bloqueado_Inactividad",
+                    "AprobacionBloqueo": "Aprobado", "FechaBloqueo": "2026-08-01T00:00:00Z",
+                },
+            }
+        }
+        runner_rehab.fase_detectar([u_rehab], prev_sp_rehab, {}, set())
+        old_ep = os.environ.get("IDENTITY_ENDPOINT")
+        old_hd = os.environ.get("IDENTITY_HEADER")
+        try:
+            os.environ["IDENTITY_ENDPOINT"] = f"http://127.0.0.1:{port}/msi-token"
+            os.environ["IDENTITY_HEADER"] = "secret-header"
+            tok_msi = rb.get_graph_token_managed_identity()
+        finally:
+            if old_ep is None:
+                os.environ.pop("IDENTITY_ENDPOINT", None)
+            else:
+                os.environ["IDENTITY_ENDPOINT"] = old_ep
+            if old_hd is None:
+                os.environ.pop("IDENTITY_HEADER", None)
+            else:
+                os.environ["IDENTITY_HEADER"] = old_hd
+        ok_t16 = (
+            _MockGraphState.last_sp_patch.get("AprobacionBloqueo") == "Pendiente"
+            and _MockGraphState.last_sp_patch.get("FechaBloqueo") == ""
+            and tok_msi == "mock-msi-token-ok"
+            and _MockGraphState.msi_calls == 2
+        )
+        reg_test("T16", "Reset de aprobacion/FechaBloqueo al rehabilitar cuenta + fallback Managed Identity",
+                 ok_t16,
+                 f"AprobacionBloqueo={_MockGraphState.last_sp_patch.get('AprobacionBloqueo')} | FechaBloqueo='{_MockGraphState.last_sp_patch.get('FechaBloqueo')}' | MSI fallback intentos={_MockGraphState.msi_calls}.")
+
         # Generar vista previa real del correo HTML consolidado de simulacion
         html_preview = runner._build_html_table(
             f"[SIMULACION] Aprobacion Requerida: Cuentas Inactivas > 60 dias ({conteo_estados.get('Pendiente_Revision', 0)} detectadas — muestra 12)",
@@ -462,11 +621,14 @@ def main() -> int:
                 paridad_total = False
             comp.append(f"{k:<36} | {v_ps:>10} | {v_py:>10} | {'IGUAL' if eq else 'DIFERENTE':>10}")
 
+        ps_pass = int(ps_data.get("PruebasBordePass", 0))
+        ps_fail = int(ps_data.get("PruebasBordeFail", 1))
+        pruebas_ok = (ps_fail == 0 and total_fail == 0)
         comp.extend([
             "-" * 76,
-            f"{'Pruebas borde y errores (PASS/12)':<36} | {ps_data.get('PruebasBordePass', 0):>10} | {total_pass:>10} | {'IGUAL' if ps_data.get('PruebasBordePass') == total_pass else 'DIFERENTE':>10}",
+            f"{'Pruebas borde/errores (0 fallos)':<36} | {f'{ps_pass}/12':>10} | {f'{total_pass}/16':>10} | {'100% PASS' if pruebas_ok else 'REVISAR':>10}",
             "",
-            f"RESULTADO GLOBAL DE PARIDAD: {'100% IDENTICOS (VALIDADO PARA DESPLIEGUE EN AZURE AUTOMATION)' if (paridad_total and total_fail == 0 and ps_data.get('PruebasBordeFail', 1) == 0) else 'REVISAR DIFERENCIAS'}",
+            f"RESULTADO GLOBAL DE PARIDAD: {'100% IDENTICOS EN ESTADOS Y 100% PASS EN PRUEBAS (LISTO AZURE AUTOMATION)' if (paridad_total and pruebas_ok) else 'REVISAR DIFERENCIAS'}",
             "================================================================================",
         ])
         (OUT_DIR / "output_comparativa_paridad.txt").write_text("\n".join(comp) + "\n", encoding="utf-8")

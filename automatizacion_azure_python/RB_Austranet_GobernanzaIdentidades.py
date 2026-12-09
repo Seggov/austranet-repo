@@ -22,10 +22,12 @@ Seguridad: --simulacion true activado por defecto para evitar cambios accidental
 from __future__ import annotations
 
 import argparse
+import email.utils
 import html
 import json
 import os
 import re
+import shlex
 import sys
 import time
 import urllib.error
@@ -160,23 +162,33 @@ def get_graph_token_managed_identity(timeout_sec: int = 30) -> str:
     header = os.environ.get("IDENTITY_HEADER")
 
     if endpoint and header:
-        query = urllib.parse.urlencode({
-            "resource": GRAPH_RESOURCE,
-            "api-version": "2019-08-01",
-        })
         sep = "&" if "?" in endpoint else "?"
-        url = f"{endpoint}{sep}{query}"
-        req = urllib.request.Request(
-            url,
-            headers={"X-IDENTITY-HEADER": header, "Metadata": "true"},
-            method="GET",
-        )
-        with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        token = data.get("access_token")
-        if not token:
-            raise RuntimeError("IDENTITY_ENDPOINT no devolvio access_token.")
-        return str(token)
+        candidate_queries = [
+            urllib.parse.urlencode({"resource": GRAPH_RESOURCE}),
+            urllib.parse.urlencode({"resource": GRAPH_RESOURCE, "api-version": "2019-08-01"}),
+        ]
+        last_err: Optional[Exception] = None
+        for idx, query in enumerate(candidate_queries):
+            url = f"{endpoint}{sep}{query}"
+            req = urllib.request.Request(
+                url,
+                headers={"X-IDENTITY-HEADER": header, "Metadata": "true"},
+                method="GET",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                token = data.get("access_token")
+                if not token:
+                    raise RuntimeError("IDENTITY_ENDPOINT no devolvio access_token.")
+                return str(token)
+            except urllib.error.HTTPError as err:
+                last_err = err
+                if err.code == 400 and idx == 0:
+                    continue
+                raise
+        if last_err:
+            raise last_err
 
     # Fallback opcional si corre en otro host Azure con azure-identity instalado
     try:
@@ -282,7 +294,20 @@ class GraphClient:
 
                 if status in (429, 500, 502, 503, 504) and intento <= max_retries:
                     retry_after = err.headers.get("Retry-After") if err.headers else None
-                    wait_sec = int(retry_after) if (retry_after and retry_after.isdigit()) else min(60, 2 ** intento)
+                    wait_sec = min(60, 2 ** intento)
+                    if retry_after:
+                        ra_clean = retry_after.strip()
+                        if ra_clean.isdigit():
+                            wait_sec = min(120, max(1, int(ra_clean)))
+                        else:
+                            try:
+                                dt_ra = email.utils.parsedate_to_datetime(ra_clean)
+                                if dt_ra.tzinfo is None:
+                                    dt_ra = dt_ra.replace(tzinfo=timezone.utc)
+                                delta_s = int((dt_ra - datetime.now(timezone.utc)).total_seconds())
+                                wait_sec = min(120, max(1, delta_s))
+                            except Exception:
+                                pass
                     self.log(
                         f"Graph HTTP {status} en {method} {full_url}. Reintento {intento}/{max_retries} en {wait_sec}s...",
                         "WARN",
@@ -290,6 +315,16 @@ class GraphClient:
                     time.sleep(wait_sec)
                     continue
                 raise RuntimeError(f"Graph HTTP {status} en {method} {full_url}: {err_body[:500]}") from err
+            except (urllib.error.URLError, TimeoutError, OSError) as net_err:
+                if intento <= max_retries:
+                    wait_sec = min(60, 2 ** intento)
+                    self.log(
+                        f"Error transitorio de red en {method} {full_url} ({net_err}). Reintento {intento}/{max_retries} en {wait_sec}s...",
+                        "WARN",
+                    )
+                    time.sleep(wait_sec)
+                    continue
+                raise RuntimeError(f"Fallo de red en {method} {full_url} tras {max_retries} reintentos: {net_err}") from net_err
         return None
 
     def get_all_pages(self, url: str, extra_headers: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
@@ -353,14 +388,14 @@ def evaluar_actividad_usuario(usuario: Dict[str, Any], ahora_utc: datetime) -> D
 
 
 def es_cuenta_especial_por_prefijo(upn: str, display_name: str, prefijos: List[str]) -> bool:
-    u = (upn or "").lower()
+    local = (upn or "").lower().split("@", 1)[0]
     d = (display_name or "").lower()
     for pref in prefijos:
         p = pref.strip().lower()
         if not p:
             continue
         esc = re.escape(p)
-        if u.startswith(p) or re.search(rf"(^|[._-]){esc}", u) or re.search(rf"\b{esc}", d):
+        if local.startswith(p) or re.search(rf"(^|[._-]){esc}", local) or re.search(rf"\b{esc}", d):
             return True
     return False
 
@@ -570,6 +605,7 @@ class GobernanzaRunbook:
         self.ahora_iso = self.ahora_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
         self.run_id = graph.run_id
         self.sp_ctx: Dict[str, str] = {}
+        self.admin_upn_fallback: Dict[str, str] = {}
         self.eventos: Dict[str, List[Dict[str, Any]]] = {
             "BloqueosEjecutados": [],
             "Inactivos60d": [],
@@ -603,8 +639,27 @@ class GobernanzaRunbook:
         }
 
     # --- SharePoint 3 Listas via Microsoft Graph ---
+    @staticmethod
+    def normalize_sharepoint_site_url(site_url: str) -> str:
+        raw = (site_url or "").strip()
+        if not raw:
+            return ""
+        if "://" not in raw:
+            raw = f"https://{raw}"
+        parsed = urllib.parse.urlparse(raw)
+        if not parsed.netloc:
+            raise RuntimeError(f"URL de SharePoint invalida: {site_url}")
+        path = parsed.path.rstrip("/")
+        m = re.match(r"^/(sites|teams)/([^/]+)", path, flags=re.IGNORECASE)
+        if m:
+            path = f"/{m.group(1)}/{m.group(2)}"
+        elif re.search(r"/(SitePages|Lists|Shared%20Documents|_layouts)(/|$)", path, flags=re.IGNORECASE):
+            path = re.split(r"/(SitePages|Lists|Shared%20Documents|_layouts)(/|$)", path, maxsplit=1, flags=re.IGNORECASE)[0].rstrip("/")
+        return f"{parsed.scheme}://{parsed.netloc}{path}"
+
     def init_sharepoint(self, site_url: str) -> None:
-        parsed = urllib.parse.urlparse(site_url)
+        clean_url = self.normalize_sharepoint_site_url(site_url)
+        parsed = urllib.parse.urlparse(clean_url)
         path = parsed.path.rstrip("/")
         site_uri = f"/sites/{parsed.netloc}:{path}" if path else f"/sites/{parsed.netloc}"
         site = self.graph.request("GET", site_uri)
@@ -719,28 +774,51 @@ class GobernanzaRunbook:
 
     # --- Inventario Entra ID, Roles y Grupos ---
     def get_miembros_grupo(self, group_id: str) -> Set[str]:
-        if not group_id:
+        gid = (group_id or "").strip()
+        if not gid:
             return set()
-        members = self.graph.get_all_pages(f"/groups/{urllib.parse.quote(group_id)}/transitiveMembers?$select=id")
+        members = self.graph.get_all_pages(f"/groups/{urllib.parse.quote(gid, safe='')}/transitiveMembers?$select=id")
         return {str(m["id"]) for m in members if m.get("id")}
 
     def get_roles_admin(self) -> Dict[str, List[str]]:
         por_usuario: Dict[str, List[str]] = {}
-        roles = self.graph.get_all_pages(
-            "/directoryRoles?$expand=members($select=id,userPrincipalName,displayName,accountEnabled)"
-        )
+        roles = self.graph.get_all_pages("/directoryRoles?$expand=members")
         for rol in roles:
             nombre = str(rol.get("displayName", ""))
             if nombre not in ROLES_ADMIN_PROTEGIDOS:
                 continue
             for m in rol.get("members") or []:
+                odata_type = str(m.get("@odata.type", "")).lower()
                 uid = str(m.get("id", ""))
                 if not uid:
+                    continue
+                # Excluir Service Principals / Managed Identities (no son usuarios humanos ni tienen MFA humano)
+                if odata_type == "#microsoft.graph.serviceprincipal":
+                    continue
+                # Si el rol esta asignado a un grupo (role-assignable group), expandir sus usuarios humanos
+                if odata_type == "#microsoft.graph.group":
+                    try:
+                        grp_users = self.graph.get_all_pages(
+                            f"/groups/{urllib.parse.quote(uid, safe='')}/transitiveMembers/microsoft.graph.user?$select=id,userPrincipalName"
+                        )
+                        for gu in grp_users:
+                            guid = str(gu.get("id", ""))
+                            if not guid:
+                                continue
+                            por_usuario.setdefault(guid, [])
+                            if nombre not in por_usuario[guid]:
+                                por_usuario[guid].append(nombre)
+                            if gu.get("userPrincipalName"):
+                                self.admin_upn_fallback[guid] = str(gu["userPrincipalName"])
+                    except Exception as exc:
+                        self.graph.log(f"No se pudo expandir grupo con rol '{nombre}' ({uid}): {exc}", "WARN")
                     continue
                 por_usuario.setdefault(uid, [])
                 if nombre not in por_usuario[uid]:
                     por_usuario[uid].append(nombre)
-        self.graph.log(f"Roles admin protegidos cargados: {len(por_usuario)} identidades privilegiadas.", "INFO")
+                if m.get("userPrincipalName"):
+                    self.admin_upn_fallback[uid] = str(m["userPrincipalName"])
+        self.graph.log(f"Roles admin protegidos cargados: {len(por_usuario)} identidades humanas privilegiadas.", "INFO")
         return por_usuario
 
     def get_usuarios_alcance(self, piloto_set: Set[str]) -> List[Dict[str, Any]]:
@@ -748,15 +826,16 @@ class GobernanzaRunbook:
             "id,displayName,userPrincipalName,mail,userType,accountEnabled,"
             "createdDateTime,signInActivity,assignedLicenses,onPremisesSyncEnabled"
         )
-        if self.args.solo_upn:
-            upn_q = urllib.parse.quote(self.args.solo_upn.strip())
+        if self.args.solo_upn and self.args.solo_upn.strip():
+            upn_q = urllib.parse.quote(self.args.solo_upn.strip(), safe="")
             self.graph.log(f"Prueba acotada a un solo UPN: {mask_upn(self.args.solo_upn)}", "WARN")
             u = self.graph.request("GET", f"/users/{upn_q}?$select={select}")
             return [u] if u else []
 
+        # Microsoft Graph limita $top <= 500 cuando $select incluye signInActivity; 100 es seguro y pagina via @odata.nextLink
         filtro = "" if self.args.incluir_invitados_fase2 else "&$filter=userType%20eq%20'Member'"
-        todos = self.graph.get_all_pages(f"/users?$select={select}&$top=999{filtro}")
-        if piloto_set:
+        todos = self.graph.get_all_pages(f"/users?$select={select}&$top=100{filtro}")
+        if self.args.grupo_piloto_id and self.args.grupo_piloto_id.strip():
             filtrados = [u for u in todos if str(u.get("id", "")) in piloto_set]
             self.graph.log(f"Grupo piloto activo: reducidos de {len(todos)} a {len(filtrados)} usuarios.", "WARN")
             return filtrados
@@ -810,7 +889,7 @@ class GobernanzaRunbook:
                     aprob_val = str(prev_fields.get("AprobacionBloqueo", "Pendiente")) if prev_fields else "Pendiente"
                     if aprob_val == "Rechazado":
                         ev["Motivo"] = f"{ev['Motivo']} [Bloqueo rechazado en SharePoint: formalizar excepcion con fecha de vencimiento]"
-                    elif aprob_val != "Aprobado":
+                    elif aprob_val != "Aprobado" and self.args.bloquear_inactivos_solo_con_aprobacion:
                         self.eventos["Inactivos60d"].append(ev)
                 elif est == "Protegida_Privilegiada_Inactiva":
                     self.metricas["ProtegidasEspeciales"] += 1
@@ -848,6 +927,21 @@ class GobernanzaRunbook:
                         "RespaldoOneDriveVerificado": "Pendiente",
                         "LicenciasRetiradas": "Si" if ev["CantidadLicencias"] == 0 else "No",
                     })
+                elif ev["AccountEnabled"] and est in ("Activo", "Alerta_Preventiva", "Excepcion_Vigente"):
+                    pf = prev_fields or {}
+                    if (
+                        str(pf.get("AprobacionBloqueo", "Pendiente")) != "Pendiente"
+                        or str(pf.get("AprobacionOffboarding", "Pendiente")) != "Pendiente"
+                        or str(pf.get("AprobacionEliminacion", "Pendiente")) != "Pendiente"
+                        or str(pf.get("FechaBloqueo", "")).strip()
+                    ):
+                        campos.update({
+                            "AprobacionBloqueo": "Pendiente",
+                            "AprobacionOffboarding": "Pendiente",
+                            "AprobacionEliminacion": "Pendiente",
+                            "FechaBloqueo": "",
+                            "MotivoBloqueo": "",
+                        })
 
                 ev["SharePointItemId"] = self.save_estado_sp(campos, prev_item_id)
 
@@ -1100,19 +1194,33 @@ class GobernanzaRunbook:
     # --- Fase 5: Auditoria MFA 15 Roles Admin ---
     def fase_auditoria_mfa(self, roles_por_uid: Dict[str, List[str]]) -> None:
         self.graph.log("=== FASE AUDITORIA MFA (15 ROLES ADMIN + CONDITIONAL ACCESS) ===", "INFO")
-        politicas = self.graph.get_all_pages("/identity/conditionalAccess/policies")
         resumen_ca: List[str] = []
-        for p in politicas:
-            grant = p.get("grantControls") or {}
-            conds = p.get("conditions") or {}
-            c_users = conds.get("users") or {}
-            c_apps = conds.get("applications") or {}
-            pide_mfa = ("mfa" in (grant.get("builtInControls") or [])) or (grant.get("authenticationStrength") is not None)
-            incl_roles = c_users.get("includeRoles") or []
-            if pide_mfa and incl_roles:
-                all_apps = "All" in (c_apps.get("includeApplications") or [])
-                excl = len(c_users.get("excludeUsers") or [])
-                resumen_ca.append(f"{p.get('displayName')} [{p.get('state')} | Roles={len(incl_roles)} | AllApps={all_apps} | Excl={excl}]")
+        tiene_ca_activa = False
+        error_lectura_mfa = False
+
+        try:
+            politicas = self.graph.get_all_pages("/identity/conditionalAccess/policies")
+            for p in politicas:
+                grant = p.get("grantControls") or {}
+                conds = p.get("conditions") or {}
+                c_users = conds.get("users") or {}
+                c_apps = conds.get("applications") or {}
+                pide_mfa = ("mfa" in (grant.get("builtInControls") or [])) or (grant.get("authenticationStrength") is not None)
+                incl_roles = c_users.get("includeRoles") or []
+                incl_all_users = "All" in (c_users.get("includeUsers") or [])
+                if pide_mfa and (incl_roles or incl_all_users):
+                    state = str(p.get("state", ""))
+                    if state == "enabled":
+                        tiene_ca_activa = True
+                    all_apps = "All" in (c_apps.get("includeApplications") or [])
+                    excl = len(c_users.get("excludeUsers") or [])
+                    alcance_usr = "AllUsers" if incl_all_users else f"Roles={len(incl_roles)}"
+                    resumen_ca.append(f"{p.get('displayName')} [{state} | {alcance_usr} | AllApps={all_apps} | Excl={excl}]")
+        except Exception as exc:
+            error_lectura_mfa = True
+            self.metricas["Errores"] += 1
+            self.graph.log(f"No se pudo leer politicas Conditional Access: {exc}", "WARN")
+            self.eventos["ErroresEjecucion"].append({"UPN": "CONDITIONAL-ACCESS", "Fase": "AuditoriaMFA", "Error": str(exc)})
 
         reg_mfa: Dict[str, Dict[str, Any]] = {}
         try:
@@ -1120,7 +1228,10 @@ class GobernanzaRunbook:
                 if r.get("id"):
                     reg_mfa[str(r["id"])] = r
         except Exception as exc:
+            error_lectura_mfa = True
+            self.metricas["Errores"] += 1
             self.graph.log(f"No se pudo leer userRegistrationDetails: {exc}", "WARN")
+            self.eventos["ErroresEjecucion"].append({"UPN": "MFA-REGISTRATION", "Fase": "AuditoriaMFA", "Error": str(exc)})
 
         sin_mfa = 0
         for uid, roles_list in roles_por_uid.items():
@@ -1128,23 +1239,30 @@ class GobernanzaRunbook:
             mfa_ok = bool(reg.get("isMfaRegistered", False)) if reg else False
             if not mfa_ok:
                 sin_mfa += 1
+            upn_mostrar = str(reg.get("userPrincipalName", "")) if reg else ""
+            if not upn_mostrar:
+                upn_mostrar = self.admin_upn_fallback.get(uid, uid)
             self.eventos["AuditoriaMFA"].append({
-                "UPN": str(reg.get("userPrincipalName", uid)) if reg else uid,
+                "UPN": upn_mostrar,
                 "Roles": "; ".join(roles_list),
                 "MfaRegistrado": mfa_ok,
                 "Metodos": ", ".join(reg.get("methodsRegistered") or []) if reg else "Sin dato",
             })
 
-        ca_txt = " ; ".join(resumen_ca) if resumen_ca else "ALERTA: Sin politica Conditional Access MFA sobre roles."
+        ca_txt = " ; ".join(resumen_ca) if resumen_ca else "ALERTA: Sin politica Conditional Access MFA detectada."
+        conforme = (sin_mfa == 0) and tiene_ca_activa and (not error_lectura_mfa)
         self.add_bitacora(
             "AUDITORIA-MFA", "SGSI-A.8.5", "RevisionProgramada",
-            "Conforme" if sin_mfa == 0 else "ConBrechas",
+            "Conforme" if conforme else "ConBrechas",
             "AuditoriaMFA_15Roles", "ISO 27001 A.8.2 / A.8.5 / SGSI-PRO-07",
-            "Exitoso" if sin_mfa == 0 else "Hallazgo",
-            verif=f"Admins={len(roles_por_uid)}, SinMFA={sin_mfa}",
+            "Exitoso" if conforme else "Hallazgo",
+            verif=f"AdminsHumanos={len(roles_por_uid)}, SinMFA={sin_mfa}, CA_Activa={tiene_ca_activa}",
             detalle=f"Politicas CA: {ca_txt}",
         )
-        self.graph.log(f"Auditoria MFA OK | Admins={len(roles_por_uid)} | SinMFA={sin_mfa} | {ca_txt}", "OK")
+        self.graph.log(
+            f"Auditoria MFA OK | AdminsHumanos={len(roles_por_uid)} | SinMFA={sin_mfa} | CA_Activa={tiene_ca_activa} | {ca_txt}",
+            "OK",
+        )
 
     # --- Fase 6: Notificaciones Consolidadas via Graph Mail ---
     def _build_html_table(self, titulo: str, subtitulo: str, filas: List[Dict[str, Any]], cols: List[str]) -> str:
@@ -1239,7 +1357,7 @@ class GobernanzaRunbook:
                 "ServiciosInactivos", "ExcepcionesVencidas", "ErroresEjecucion",
             }
 
-        rem_q = urllib.parse.quote(remitente)
+        rem_q = urllib.parse.quote(remitente.strip(), safe="")
         pref = "[SIMULACION] " if self.args.simulacion else ""
         for clave, lista, asunto, subtitulo, cols in despacho:
             if clave not in claves_permitidas:
@@ -1308,8 +1426,30 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return p
 
 
+def normalize_azure_argv(raw_argv: Optional[List[str]] = None) -> List[str]:
+    """
+    Normaliza sys.argv[1:] para Azure Automation Python Runbooks:
+      - Descarta argumentos vacios ("") inyectados por el portal o Schedules sin parametros.
+      - Si un elemento agrupa multiples flags con espacios (ej. '--fase CicloDiario --simulacion true'),
+        lo divide de forma segura con shlex.split.
+    """
+    items = sys.argv[1:] if raw_argv is None else raw_argv
+    norm: List[str] = []
+    for item in items:
+        if item is None:
+            continue
+        s = str(item).strip()
+        if not s:
+            continue
+        if s.startswith("-") and (" " in s or "\t" in s):
+            norm.extend(shlex.split(s))
+        else:
+            norm.append(s)
+    return norm
+
+
 def main() -> int:
-    args = build_arg_parser().parse_args()
+    args = build_arg_parser().parse_args(normalize_azure_argv())
     run_id = f"RUN-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}"
 
     sp_url = get_config_value(args.sharepoint_site_url, "Austranet_SharePointSiteUrl")

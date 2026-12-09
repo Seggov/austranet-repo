@@ -168,7 +168,7 @@ Detalle paso a paso de transiciones detectadas (135 cuentas no-Activas):
   [CAMBIO] USR-189 (xi***@***) | Bloqueada  | SinRegistro -> Offboarding_Pendiente            | UltAct=239d      | Regla=SGSI-PRO-06 / Optimizacion Licencias M365
 
 --------------------------------------------------------------------------------
-BLOQUE B: PRUEBAS DE CONDICIONES BORDE Y MANEJO DE ERRORES CRITICOS (12 CASOS)
+BLOQUE B: PRUEBAS DE CONDICIONES BORDE Y MANEJO DE ERRORES CRITICOS (16 CASOS)
 --------------------------------------------------------------------------------
   [PASS] T01 - Regla 5 dias sin primer login (anti fuerza bruta / MFA)
          Log: Estado=Candidato_Bloqueo_5d | Accion=Bloqueo automatico + RevokeSessions (NO elimina) | Motivo=Cuenta creada hace 8 dias (habiles) sin primer login exitoso ni MFA registrado; riesgo de fuerza bruta.
@@ -194,6 +194,14 @@ BLOQUE B: PRUEBAS DE CONDICIONES BORDE Y MANEJO DE ERRORES CRITICOS (12 CASOS)
          Log: Estado=Pendiente_Revision | DiasSinActividad=180d (ignora intento fallido hace 2d) | Motivo=Sin inicio de sesion exitoso hace 180 dias (umbral: 60). [Alerta: intentos fallidos recientes ignorados]
   [PASS] T12 - Offboarding alcanzable para buzon compartido con licencia activa
          Log: Estado=Offboarding_Pendiente | Permite convertir a Shared y retirar licencia antes de pasar a Retencion_Buzon_Compartido.
+  [PASS] T13 - Grupo piloto vacio no escala al tenant completo (--grupo-piloto-id seguro)
+         Log: Usuarios devueltos=0 (evita ejecutar sobre todo el tenant si el grupo piloto esta vacio).
+  [PASS] T14 - Exclusion Managed Identity en AuditoriaMFA y deteccion CA Report-Only
+         Log: AdminsHumanos=['adm-hum-01'] (ignora servicePrincipal) | CA ReportOnly -> ConBrechas.
+  [PASS] T15 - Normalizacion de PARAMETERS Azure Portal y URL SharePoint con /Lists/
+         Log: argv=['--fase', 'AuditoriaMFA', '--simulacion', 'false'] | SharePoint limpio='https://austranet.sharepoint.com/sites/Soporte'.
+  [PASS] T16 - Reset de aprobacion/FechaBloqueo al rehabilitar cuenta + fallback Managed Identity
+         Log: AprobacionBloqueo=Pendiente | FechaBloqueo='' | MSI fallback intentos=2.
 
 ================================================================================
 RESUMEN FINAL PRUEBA PYTHON
@@ -201,5 +209,5 @@ RESUMEN FINAL PRUEBA PYTHON
   Accion bloqueo (>60d) : 55 cuentas pendientes de aprobacion
   Offboarding pendiente : 48 cuentas bloqueadas >= 30d
   Protegidas especiales : 6 cuentas (nunca bloqueo automatico)
-  Pruebas borde/errores : PASS=12 / FAIL=0
+  Pruebas borde/errores : PASS=16 / FAIL=0
 ================================================================================

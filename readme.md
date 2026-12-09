@@ -1,4 +1,6 @@
-Para probar el codigo 
+# Gobernanza de Identidades — Austranet SpA (Azure Automation)
+
+Runbooks en **Python 3.10+** y **PowerShell 7.2+** para automatizar el ciclo de vida de cuentas y control MFA en Microsoft Entra ID (ISO/IEC 27001:2022), validados offline sobre CSV (`16/16 PASS` en Python).
 
 ## Por qué el CSV en `data/` es anónimo y qué cambios se hicieron
 

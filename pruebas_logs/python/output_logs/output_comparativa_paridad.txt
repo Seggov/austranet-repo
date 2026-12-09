@@ -14,7 +14,7 @@ Pendiente_Revision                   |         55 |         55 |      IGUAL
 Pendiente_Validacion_Datos           |          9 |          9 |      IGUAL
 Protegida_Servicio_Inactiva          |          6 |          6 |      IGUAL
 ----------------------------------------------------------------------------
-Pruebas borde y errores (PASS/12)    |         12 |         12 |      IGUAL
+Pruebas borde/errores (0 fallos)     |      12/12 |      16/16 |  100% PASS
 
-RESULTADO GLOBAL DE PARIDAD: 100% IDENTICOS (VALIDADO PARA DESPLIEGUE EN AZURE AUTOMATION)
+RESULTADO GLOBAL DE PARIDAD: 100% IDENTICOS EN ESTADOS Y 100% PASS EN PRUEBAS (LISTO AZURE AUTOMATION)
 ================================================================================
