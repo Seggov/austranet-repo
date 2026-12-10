@@ -1,13 +1,14 @@
 # Despliegue en Microsoft Azure Automation — Gobernanza de Identidades Austranet (ISO/IEC 27001:2022)
 
-Esta carpeta contiene la automatización diseñada para **Azure Automation Account (PowerShell 7.2+)** con **System-Assigned Managed Identity** y **cero contraseñas o secretos en el código**, alineada con el análisis de las 495 identidades de Entra ID y los documentos `SGSI-POL-03`, `SGSI-POL-04`, `SGSI-PRO-06` y `SGSI-PRO-07`.
+Esta guía documenta el despliegue paso a paso en **Azure Automation Account** tanto para el motor en **Python 3.10+** (`../automatizacion_azure_python/RB_Austranet_GobernanzaIdentidades.py`) como en **PowerShell 7.2+** (`RB-Austranet-GobernanzaIdentidades.ps1`), operando con **System-Assigned Managed Identity** y **cero contraseñas o secretos en el código**, alineada con el análisis de las 495 identidades de Entra ID y los documentos `SGSI-POL-03`, `SGSI-POL-04`, `SGSI-PRO-06` y `SGSI-PRO-07`.
 
 ## Archivos incluidos
 
 | Archivo | Rol | Frecuencia |
 | :--- | :--- | :--- |
-| `RB-Austranet-GobernanzaIdentidades.ps1` | **Runbook principal autocontenido** para importar y publicar en Azure Automation Account (PowerShell 7.2+). | Programado (*Schedules*) |
-| `Setup-AzureAutomation-Austranet.ps1` | **Aprovisionamiento inicial:** otorga permisos mínimos de Microsoft Graph a la Managed Identity, configura Exchange Online RBAC for Applications acotado a un único buzón remitente (sin `Mail.Send` global en Entra ID) y crea las 3 listas de SharePoint. | Una sola vez (TI) |
+| `../automatizacion_azure_python/RB_Austranet_GobernanzaIdentidades.py` | **Runbook principal en Python 3.10+** (100% librería estándar, sin subir paquetes `.whl` externos). | Programado (*Schedules*) |
+| `RB-Austranet-GobernanzaIdentidades.ps1` | **Runbook equivalente en PowerShell 7.2+** autocontenido para Azure Automation Account. | Programado (*Schedules*) |
+| `Setup-AzureAutomation-Austranet.ps1` | **Aprovisionamiento inicial (compartido por ambos motores):** otorga permisos mínimos de Microsoft Graph a la Managed Identity, configura Exchange Online RBAC for Applications acotado a un único buzón remitente (sin `Mail.Send` global en Entra ID) y crea las 3 listas de SharePoint. | Una sola vez (Admin TI) |
 
 ---
 
@@ -55,29 +56,39 @@ En **Shared Resources → Variables** (texto plano, sin secretos):
 * `Austranet_GrupoExclusionId` → Object ID del grupo Entra ID de cuentas excluidas (emergencia, servicio, excepciones)
 * `Austranet_TenantDomain` → `<tenant>.onmicrosoft.com` (solo si se activa conversión automática en Exchange Online)
 
-### 4. Importar y publicar el Runbook
+### 4. Importar y publicar el Runbook (Python 3.10 o PowerShell 7.2)
 1. Ir a **Process Automation → Runbooks → Import a runbook**.
-2. Seleccionar `RB-Austranet-GobernanzaIdentidades.ps1`, tipo **PowerShell**, runtime **7.2**.
+2. Elegir el motor preferido por TI (ambos comparten las mismas Variables, listas de SharePoint y máquina de estados):
+   * **Opción A — Python (recomendada, cero módulos externos):** seleccionar `automatizacion_azure_python/RB_Austranet_GobernanzaIdentidades.py`, tipo **Python**, runtime **3.10** (no requiere instalar paquetes adicionales).
+   * **Opción B — PowerShell:** seleccionar `automatizacion_azure_powershell/RB-Austranet-GobernanzaIdentidades.ps1`, tipo **PowerShell**, runtime **7.2** (con el módulo `Microsoft.Graph.Authentication` del paso 1.3).
 3. Publicar el Runbook (**Publish**).
 
 ### 5. Pruebas escalonadas antes de producción
 Ejecutar desde **Start** en Azure Automation en este orden:
-1. **Un usuario en simulación:** `-Fase CicloDiario -Simulacion $true -SoloUPN "prueba@austranet.com"`
-2. **Grupo piloto en simulación:** `-Fase CicloDiario -Simulacion $true -GrupoPilotoId "<ObjectId-GrupoPiloto>"`
-3. **Universo interno completo (`Member`) en simulación:** `-Fase CicloDiario -Simulacion $true` (validar métricas y recepción del correo consolidado `[SIMULACION]`).
-4. **Auditoría MFA:** `-Fase AuditoriaMFA -Simulacion $true` (validar cobertura de los 15 roles administrativos y confirmar estado `enabled` en Conditional Access).
-5. **Activación en producción:** configurar los *Schedules* con `-Simulacion $false` tras validación técnica.
+1. **Un usuario en simulación:**
+   * PowerShell: `-Fase CicloDiario -Simulacion $true -SoloUPN "prueba@austranet.com"`
+   * Python (`PARAMETERS`): `--fase CicloDiario --simulacion true --solo-upn prueba@austranet.com`
+2. **Grupo piloto en simulación:**
+   * PowerShell: `-Fase CicloDiario -Simulacion $true -GrupoPilotoId "<ObjectId-GrupoPiloto>"`
+   * Python (`PARAMETERS`): `--fase CicloDiario --simulacion true --grupo-piloto-id <ObjectId-GrupoPiloto>`
+3. **Universo interno completo (`Member`) en simulación:**
+   * PowerShell: `-Fase CicloDiario -Simulacion $true`
+   * Python (`PARAMETERS`): `--fase CicloDiario --simulacion true` (validar métricas y recepción del correo consolidado `[SIMULACION]`).
+4. **Auditoría MFA:**
+   * PowerShell: `-Fase AuditoriaMFA -Simulacion $true`
+   * Python (`PARAMETERS`): `--fase AuditoriaMFA --simulacion true` (validar cobertura de los 15 roles administrativos y confirmar estado `enabled` en Conditional Access).
+5. **Activación en producción:** configurar los *Schedules* con simulación desactivada (`-Simulacion $false` en PowerShell o `--simulacion false` en Python) tras validación técnica.
 
 ---
 
 ## Schedules recomendados en Azure Automation
 
-| Schedule | Frecuencia y hora | Parámetros del Runbook | Objetivo SGSI |
+| Schedule | Frecuencia y hora | Parámetros PowerShell / Python (`PARAMETERS`) | Objetivo SGSI |
 | :--- | :--- | :--- | :--- |
-| `SCH-Diario-Identidades` | Diario · 22:00 hrs | `-Fase CicloDiario -Simulacion $false` | Detecta inactividad real, bloquea automáticamente cuentas nuevas `>= 5` días hábiles sin primer acceso (cierre ventana sin MFA), bloquea inactivos `> 60` días aprobados en SharePoint y envía alertas consolidadas. |
-| `SCH-Semanal-Offboarding` | Viernes · 22:30 hrs | `-Fase Offboarding -Simulacion $false` | Convierte buzones compartidos (si corresponde) y retira licencias M365 solo con aprobación + respaldo OneDrive confirmado. |
-| `SCH-Semanal-Eliminacion` | Domingo · 23:00 hrs | `-Fase Eliminar -Simulacion $false` | Elimina cuentas tras retención cumplida (`>= 60` días), aprobación explícita y sin buzón compartido dependiente. |
-| `SCH-45Dias-AuditoriaMFA` | Cada 45 días · 08:00 hrs | `-Fase AuditoriaMFA -Simulacion $false` | Verificación periódica `SGSI-PRO-07` de MFA en los 15 roles administrativos y evidencia ISO 27001 Cláusulas 9.1 / 9.2. |
+| `SCH-Diario-Identidades` | Diario · 22:00 hrs | PS: `-Fase CicloDiario -Simulacion $false`<br/>PY: `--fase CicloDiario --simulacion false` | Detecta inactividad real, bloquea automáticamente cuentas nuevas `>= 5` días hábiles sin primer acceso (cierre ventana sin MFA), bloquea inactivos `> 60` días aprobados en SharePoint y envía alertas consolidadas. |
+| `SCH-Semanal-Offboarding` | Viernes · 22:30 hrs | PS: `-Fase Offboarding -Simulacion $false`<br/>PY: `--fase Offboarding --simulacion false` | Convierte buzones compartidos (si corresponde) y retira licencias M365 solo con aprobación + respaldo OneDrive confirmado. |
+| `SCH-Semanal-Eliminacion` | Domingo · 23:00 hrs | PS: `-Fase Eliminar -Simulacion $false`<br/>PY: `--fase Eliminar --simulacion false` | Elimina cuentas tras retención cumplida (`>= 60` días), aprobación explícita y sin buzón compartido dependiente. |
+| `SCH-45Dias-AuditoriaMFA` | Cada 45 días · 08:00 hrs | PS: `-Fase AuditoriaMFA -Simulacion $false`<br/>PY: `--fase AuditoriaMFA --simulacion false` | Verificación periódica `SGSI-PRO-07` de MFA en los 15 roles administrativos y evidencia ISO 27001 Cláusulas 9.1 / 9.2. |
 
 ---
 
